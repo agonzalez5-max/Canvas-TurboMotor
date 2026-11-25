@@ -42,5 +42,6 @@ ya es por baldosa y no copia el lienzo completo.
 2. [`PLAN.md`](PLAN.md) — fases, entregables, criterios medibles, riesgos y orden de ejecución.
 3. [`ARQUITECTURA.md`](ARQUITECTURA.md) — módulos, modelo de datos, Metal, formatos, build y distribución.
 4. [`PRESUPUESTO.md`](PRESUPUESTO.md) — esfuerzo por fase, hitos y definición de terminado.
+5. [`docs/ida/`](docs/ida) — referencias del binario por fase (capas y composición en F2).
 
 El material de análisis original sigue en el directorio padre (`REPORT.md`, `decomp_typed/`, etc.).

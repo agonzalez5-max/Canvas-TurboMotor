@@ -11,6 +11,11 @@ ADDR=${1:?uso: ghidra_diff.sh <dirección-hex> [binario]}
 [ -x "$GHIDRA_HOME/support/analyzeHeadless" ] || { echo "no encuentro analyzeHeadless en $GHIDRA_HOME"; exit 1; }
 [ -f "$BIN" ] || { echo "no encuentro el binario: $BIN"; exit 1; }
 
+if [ ! -d "$GHIDRA_HOME/Ghidra/Features/Decompiler/os/mac_arm_64" ]; then
+  echo "AVISO: falta el descompilador nativo de Ghidra para mac_arm_64."
+  echo "Compílalo con $GHIDRA_HOME/support/buildNativeComponents.sh; si no, solo habrá desensamblado."
+fi
+
 PROJ=${TMPDIR:-/tmp}/ghidra_csp
 mkdir -p "$PROJ"
 
