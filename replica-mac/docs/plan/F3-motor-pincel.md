@@ -2,11 +2,28 @@
 
 Estado: **en curso** · 2026-11-25 · Presupuesto de gate en [`PLAN.md`](../../PLAN.md)
 
-Hecho: `Curve` con evaluación por tramos, `TipShape` (circular, cuadrada, tiza, rociado) con ruido
-determinista, velocidad→tamaño y →espaciado, dispersión y ángulo por semilla, biblioteca de presets
-en el núcleo y selector en el inspector. El borrador usa `Blend::Erase` y se verifica en la demo.
-Pendiente: aerógrafo por tiempo, acuarela de doble búfer, dedo, editor de curvas, atlas con texturas
-y banco comparativo.
+## Hecho hasta ahora
+
+- `Curve` de 8 puntos con evaluación monótona y `set({...})` para presets.
+- `TipShape` circular, cuadrada, tiza y rociado con ruido determinista por semilla.
+- Dinámica presión→tamaño/opacidad/flujo, velocidad→tamaño/espaciado, dispersión y ángulo por
+  semilla; el remate de entrada/salida sigue cubierto por pruebas.
+- Modos: `Blend::Erase` real para los borradores y `Blend::Smudge` para el dedo, que arrastra el
+  pigmento bajo la punta con promedio ponderado por alfa.
+- Acuarela: difusión separable de la cobertura con umbral de antialias y realce de reborde; los
+  presets de agua usan `buildup` para no saturar de golpe.
+- Aerógrafo: `flowTime` + `flowRate` depositan con la punta quieta y `buildup` acumula cobertura.
+- Biblioteca de 9 presets en el núcleo y selector en el inspector.
+- Editor de curvas de presión (tamaño/opacidad/flujo) en el inspector, con restablecer y puntos
+  añadibles por doble clic.
+- Banco comparativo `make bench` (rejilla PPM→PNG con un trazo por preset y presión variable).
+
+## Pendiente
+
+- Atlas de texturas importadas (hoy el grano es ruido procedural por semilla).
+- Estabilizador con histéresis explícita y remate independiente del tamaño.
+- Banco de referencia real y revisión visual a ciegas del gate G3.
+- Presets guardables por el usuario y persistencia en el documento.
 
 ## Motivo
 

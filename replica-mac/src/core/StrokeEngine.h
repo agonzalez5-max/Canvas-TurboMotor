@@ -22,6 +22,8 @@ class StrokeEngine {
   void feed(const StrokeSample& sample);
   // Muestra sin estabilizador (formas y líneas rectas).
   void feedPoint(float x, float y, float pressure = 1.0f);
+  // Flujo continuo (aerógrafo): deposita mientras la punta no se mueve.
+  void idle(TileCanvas& canvas, float dtSeconds);
   // Aplica lo pendiente al lienzo y a undo.
   void flush(TileCanvas& canvas);
   // Cierra el trazo con remate de salida y vuelca.
@@ -48,6 +50,8 @@ class StrokeEngine {
   float residual_ = 0;
   float totalLength_ = 0;
   float smoothSpeed_ = 0.0f;
+  float idleAcc_ = 0.0f;
+  float lastTiltX_ = 0.0f, lastTiltY_ = 0.0f;
   uint64_t lastTimeNs_ = 0;
   uint32_t seed_ = 0;
   uint32_t index_ = 0;

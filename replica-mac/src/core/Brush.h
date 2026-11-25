@@ -11,7 +11,7 @@
 
 #include "Types.h"
 
-enum class Blend { Normal, Multiply, Screen, Erase, Grayscale };
+enum class Blend { Normal, Multiply, Screen, Erase, Grayscale, Smudge };
 
 // Forma de la punta. Las texturizadas usan ruido determinista por semilla.
 enum class TipShape { Round, Square, Chalk, Spray };
@@ -144,6 +144,11 @@ struct Brush {
   float velocitySpacing = 0.0f;  // 0..1, separa los dabs al acelerar
   float angleJitter = 0.0f;   // radianes de variación de ángulo
   float scatter = 0.0f;       // 0..1, dispersión relativa al radio
+  bool buildup = false;       // la cobertura suma por dab en vez de tomar el máximo
+  bool flowTime = false;      // sigue depositando mientras la punta está quieta
+  float flowRate = 48.0f;     // dabs por segundo del flujo continuo
+  float smudgePickup = 0.35f; // 0..1, cuánto pigmento arrastra el dedo
+  float wetness = 0.0f;       // 0..1, difusión y reborde de acuarela
   Color color{30, 90, 220, 255};
   Blend mode = Blend::Normal;
 

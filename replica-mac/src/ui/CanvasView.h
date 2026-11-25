@@ -88,6 +88,12 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 - (NSString*)brushPresetNameAtIndex:(int)index;
 - (void)applyBrushPresetAtIndex:(int)index;
 
+// Curvas de dinámica: 0 tamaño, 1 opacidad, 2 flujo. Puntos normalizados 0..1.
+- (int)pressureCurvePointCount:(int)which;
+- (NSPoint)pressureCurvePoint:(int)index of:(int)which;
+- (void)setPressureCurvePoint:(int)index of:(int)which to:(NSPoint)point;
+- (void)resetPressureCurve:(int)which;
+
 - (void)undo;
 - (void)redo;
 - (void)clearCanvas;

@@ -42,7 +42,10 @@ std::vector<BrushPreset> build() {
   }
   {
     Brush b = makeBrush(60.0f, 0.15f, 0.9f, 0.04f, 0.25f, blue);
-    b.flow = 0.35f;
+    b.flow = 0.10f;
+    b.buildup = true;
+    b.flowTime = true;
+    b.flowRate = 48.0f;
     b.velocitySize = 0.10f;
     b.pressureFlow.set({{0.0f, 0.30f}, {1.0f, 1.0f}});
     list.push_back({"aerografo", "Aerógrafo", b});
@@ -63,6 +66,25 @@ std::vector<BrushPreset> build() {
     b.tipTexture = 0.8f;
     b.scatter = 0.5f;
     list.push_back({"rociado", "Rociado", b});
+  }
+  {
+    Brush b = makeBrush(34.0f, 0.30f, 0.55f, 0.05f, 0.35f, Color{46, 120, 196, 255});
+    b.flow = 0.55f;
+    b.wetness = 0.65f;
+    b.buildup = true;
+    b.tip = TipShape::Chalk;
+    b.tipTexture = 0.45f;
+    b.roundness = 0.85f;
+    b.sizePressure = 0.4f;
+    b.opacityPressure = 0.35f;
+    list.push_back({"acuarela", "Acuarela", b});
+  }
+  {
+    Brush b = makeBrush(30.0f, 0.15f, 1.0f, 0.03f, 0.30f, Color{150, 150, 150, 255});
+    b.mode = Blend::Smudge;
+    b.smudgePickup = 0.85f;
+    b.sizePressure = 0.3f;
+    list.push_back({"dedo", "Dedo", b});
   }
   {
     Brush b = makeBrush(26.0f, 0.20f, 1.0f, 0.06f, 0.30f, black);

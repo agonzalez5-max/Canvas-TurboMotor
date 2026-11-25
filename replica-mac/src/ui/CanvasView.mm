@@ -372,12 +372,50 @@ static NSColor* colorFromColor(Color c) {
   const BrushPreset* preset = brushPresetByIndex(index);
   if (!preset || !_brush) return;
   Brush b = preset->brush;
-  if (b.mode != Blend::Erase) b.color = _brush->color;
+  if (b.mode == Blend::Erase || b.mode == Blend::Smudge) b.color = _brush->color;
   b.opacity = _brush->opacity;
   *_brush = b;
   if (self.onBrushChanged) self.onBrushChanged();
   [self setNeedsDisplay:YES];
   [self notify];
+}
+
+- (Curve*)curveFor:(int)which {
+  if (!_brush) return nullptr;
+  switch (which) {
+    case 0: return &_brush->pressureSize;
+    case 1: return &_brush->pressureOpacity;
+    case 2: return &_brush->pressureFlow;
+  }
+  return nullptr;
+}
+
+- (int)pressureCurvePointCount:(int)which {
+  Curve* c = [self curveFor:which];
+  return c ? c->count() : 0;
+}
+
+- (NSPoint)pressureCurvePoint:(int)index of:(int)which {
+  Curve* c = [self curveFor:which];
+  if (!c || index < 0 || index >= c->count()) return NSZeroPoint;
+  return NSMakePoint(c->x(index), c->y(index));
+}
+
+- (void)setPressureCurvePoint:(int)index of:(int)which to:(NSPoint)point {
+  Curve* c = [self curveFor:which];
+  if (!c) return;
+  if (index >= c->count()) c->reset();
+  c->setPoint(index, point.x, point.y);
+  if (self.onBrushChanged) self.onBrushChanged();
+  [self setNeedsDisplay:YES];
+}
+
+- (void)resetPressureCurve:(int)which {
+  Curve* c = [self curveFor:which];
+  if (!c) return;
+  c->set({{0.0f, 0.0f}, {1.0f, 1.0f}});
+  if (self.onBrushChanged) self.onBrushChanged();
+  [self setNeedsDisplay:YES];
 }
 
 - (void)setTool:(CanvasTool)tool {
@@ -880,6 +918,42 @@ static NSColor* colorFromColor(Color c) {
     _engine->feedPoint(cx + 250 + i * 5.0f, cy + 260 + std::sin(i * 0.12f) * 45.0f, 1.0f);
   _engine->end(demoLayer->pixels());
   if (_undo->endStroke()) [self pushHistory:'p' layer:demoLayer];
+
+  if (const BrushPreset* waterPreset = brushPresetById("acuarela")) {
+    Brush water = waterPreset->brush;
+    water.radius = 42;
+    water.color = Color{52, 168, 128, 255};
+    _undo->beginStroke(demoLayer->pixels());
+    _engine->begin(demoLayer->pixels(), water, 47);
+    for (int i = 0; i < 46; ++i)
+      _engine->feedPoint(cx - 520 + i * 11.0f, cy - 330 + std::sin(i * 0.16f) * 26.0f, 0.9f);
+    _engine->end(demoLayer->pixels());
+    if (_undo->endStroke()) [self pushHistory:'p' layer:demoLayer];
+  }
+
+  if (const BrushPreset* smudgePreset = brushPresetById("dedo")) {
+    Brush finger = smudgePreset->brush;
+    finger.radius = 24;
+    finger.color = Color{52, 168, 128, 255};
+    _undo->beginStroke(demoLayer->pixels());
+    _engine->begin(demoLayer->pixels(), finger, 48);
+    for (int i = 0; i < 30; ++i)
+      _engine->feedPoint(cx - 455 + i * 8.0f, cy + 172 + i * 2.6f, 1.0f);
+    _engine->end(demoLayer->pixels());
+    if (_undo->endStroke()) [self pushHistory:'p' layer:demoLayer];
+  }
+
+  if (const BrushPreset* airPreset = brushPresetById("aerografo")) {
+    Brush air = airPreset->brush;
+    air.radius = 52;
+    air.color = Color{36, 170, 214, 255};
+    _undo->beginStroke(demoLayer->pixels());
+    _engine->begin(demoLayer->pixels(), air, 46);
+    for (int i = 0; i < 12; ++i) _engine->feedPoint(cx + 170 + i * 8.0f, cy - 350.0f, 1.0f);
+    for (int i = 0; i < 45; ++i) _engine->idle(demoLayer->pixels(), 1.0f / 60.0f);
+    _engine->end(demoLayer->pixels());
+    if (_undo->endStroke()) [self pushHistory:'p' layer:demoLayer];
+  }
 
   if (const BrushPreset* eraserPreset = brushPresetById("borrador-duro")) {
     Brush eraser = eraserPreset->brush;
@@ -1450,6 +1524,11 @@ static NSColor* colorFromColor(Color c) {
 - (void)tick:(NSTimer*)timer {
   (void)timer;
   if (_queue->pending() > 0) [self drainSamples];
+  if (_strokeActive && _engine->active() && _engine->brush().flowTime) {
+    _engine->idle(*[self layerCanvas], 1.0f / 120.0f);
+    _engine->flush(*[self layerCanvas]);
+    [self setNeedsDisplay:YES];
+  }
   if (++_tickCount % 6 == 0) [self notify];
 }
 

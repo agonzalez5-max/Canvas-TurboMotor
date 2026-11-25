@@ -17,7 +17,7 @@ Este directorio contiene la auditoría del material ya existente, el plan por fa
 | F1 captura y lienzo de 8000² con HUD | en curso — pendiente la tableta física |
 | F1.5 lienzo, herramientas y motor | **hecha** — gate G1.5 cumplido (p95 4,7 ms) |
 | F2 documento, capas y `.crea` | **hecha** — gate G2 cumplido (oráculo de mezcla queda para F6) |
-| F3 motor de pincel | **en curso** — curvas, puntas texturizadas y presets |
+| F3 motor de pincel | **en curso** — curvas, puntas, aerógrafo, acuarela, dedo y banco |
 
 ## Compilar y ejecutar
 

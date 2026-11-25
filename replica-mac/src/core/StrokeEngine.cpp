@@ -8,6 +8,7 @@ void StrokeEngine::begin(TileCanvas& canvas, Brush brush, uint32_t seed) {
   brush_.radius = std::max(0.2f, brush_.radius);
   tip_.build(brush_.hardness);
   buffer_.begin(canvas);
+  if (brush_.mode == Blend::Smudge) buffer_.seed(brush_.color);
   dabs_.clear();
   arc_.clear();
   residual_ = 0;
@@ -18,6 +19,8 @@ void StrokeEngine::begin(TileCanvas& canvas, Brush brush, uint32_t seed) {
   dirty_ = false;
   started_ = false;
   smoothSpeed_ = 0.0f;
+  idleAcc_ = 0.0f;
+  lastTiltX_ = lastTiltY_ = 0.0f;
   lastTimeNs_ = 0;
 }
 
@@ -89,6 +92,8 @@ void StrokeEngine::feed(const StrokeSample& sample) {
   float dist = std::sqrt(dx * dx + dy * dy);
   if (dist <= 0.0f) return;
   direction_ = std::atan2(dy, dx);
+  lastTiltX_ = sample.tiltX;
+  lastTiltY_ = sample.tiltY;
 
   uint64_t now = sample.timeNs ? sample.timeNs : lastTimeNs_ + 8333333ull;
   double dt = lastTimeNs_ && now > lastTimeNs_ ? (now - lastTimeNs_) / 1e9 : 1.0 / 120.0;
@@ -142,6 +147,18 @@ void StrokeEngine::feedPoint(float x, float y, float pressure) {
   if (residual_ > 0.0f) {
     emit(x, y, pressure, 0.0f, 0.0f, residual_, 0.0f);
     residual_ = 0.0f;
+  }
+}
+
+void StrokeEngine::idle(TileCanvas& canvas, float dtSeconds) {
+  (void)canvas;
+  if (!active_ || !brush_.flowTime) return;
+  float rate = std::max(4.0f, brush_.flowRate);
+  idleAcc_ += std::min(0.1f, std::max(0.0f, dtSeconds));
+  int guard = 0;
+  while (idleAcc_ >= 1.0f / rate && guard++ < 16) {
+    idleAcc_ -= 1.0f / rate;
+    emit(smoothX_, smoothY_, smoothPressure_, lastTiltX_, lastTiltY_, 0.0f, 0.0f);
   }
 }
 

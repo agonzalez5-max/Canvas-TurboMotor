@@ -16,6 +16,8 @@ class StrokeBuffer {
   static constexpr int kTile = 64;
 
   void begin(TileCanvas& canvas);
+  // Siembra el color que arrastra el dedo antes del primer dab.
+  void seed(Color color) { smear_ = color; }
   // Acumula cobertura (máximo). Devuelve el rect tocado.
   RectI dab(const TipProfile& tip, const Brush& brush, float x, float y, float radius,
             float roundness, float angle, float alpha, uint32_t seed);
@@ -29,6 +31,8 @@ class StrokeBuffer {
   void revert(TileCanvas& canvas);
 
   bool empty() const { return tiles_.empty(); }
+  // Cobertura acumulada en un píxel global (diagnóstico y pruebas).
+  uint8_t coverageAt(int gx, int gy) const;
   size_t pendingTiles() const { return tiles_.size(); }
 
  private:
@@ -36,11 +40,17 @@ class StrokeBuffer {
     std::vector<uint8_t> coverage;
     std::vector<uint8_t> applied;
     std::vector<uint8_t> original;
+    std::vector<uint8_t> tint;  // sólo trazos de dedo; RGB por píxel
     int dx0 = kTile, dy0 = kTile, dx1 = -1, dy1 = -1;
     bool captured = false;
   };
 
   void capture(TileCanvas& canvas, int tx, int ty, Tile& tile);
+  // Color acumulado bajo un píxel global (original + tinte según cobertura).
+  Color sampleAt(int gx, int gy) const;
+  // Difunde la cobertura (acuarela) y marca el reborde.
+  void spread(float wetness);
+  Color smear_{0, 0, 0, 0};
 
   std::map<std::pair<int, int>, Tile> tiles_;
   TileCanvas* canvas_ = nullptr;

@@ -439,7 +439,7 @@ static void testCurveEval() {
 
 static void testBrushPresets() {
   const auto& list = brushPresets();
-  assert(list.size() >= 7);
+  assert(list.size() >= 9);
   for (size_t i = 0; i < list.size(); ++i) {
     const BrushPreset& p = list[i];
     assert(p.id && p.name && p.brush.radius > 0.0f);
@@ -449,8 +449,85 @@ static void testBrushPresets() {
   }
   assert(brushPresetById("borrador-duro")->brush.mode == Blend::Erase);
   assert(brushPresetById("rociado")->brush.tip == TipShape::Spray);
+  assert(brushPresetById("acuarela")->brush.wetness > 0.0f);
+  assert(brushPresetById("dedo")->brush.mode == Blend::Smudge);
   assert(brushPresetById("no-existe") == nullptr);
   assert(brushPresetByIndex(-1) == nullptr);
+}
+
+static void testWatercolorSpread() {
+  auto stamp = [](float wetness) {
+    TileCanvas canvas(160, 160);
+    Brush b;
+    b.radius = 22.0f;
+    b.hardness = 0.9f;
+    b.flow = 0.6f;
+    b.wetness = wetness;
+    b.tip = TipShape::Chalk;
+    b.tipTexture = 0.4f;
+    b.color = Color{40, 110, 190, 255};
+    TipProfile tip;
+    tip.build(b.hardness);
+    StrokeBuffer buffer;
+    buffer.begin(canvas);
+    buffer.dab(tip, b, 80.0f, 80.0f, 22.0f, 1.0f, 0.0f, 1.0f, 11u);
+    buffer.flush(canvas, b);
+    size_t covered = 0;
+    for (int y = 0; y < 160; ++y)
+      for (int x = 0; x < 160; ++x) covered += buffer.coverageAt(x, y) > 0 ? 1 : 0;
+    return covered;
+  };
+  // Sin diluir el pigmento no se sale de la punta; con acuarela se difunde.
+  size_t dry = stamp(0.0f), wet = stamp(0.9f);
+  assert(wet > dry);
+}
+
+static void testSmudgeDragsColor() {
+  auto run = [](bool smudge) {
+    TileCanvas canvas(240, 120);
+    for (int y = 0; y < 120; ++y)
+      for (int x = 0; x < 100; ++x) canvas.set(x, y, Color{220, 40, 40, 255});
+    Brush b;
+    b.radius = 14.0f;
+    b.hardness = 1.0f;
+    b.spacing = 0.1f;
+    if (smudge) b.mode = Blend::Smudge;
+    StrokeEngine engine;
+    engine.begin(canvas, b, 21);
+    for (int i = 0; i <= 60; ++i) engine.feedPoint(90.0f + i * 2.0f, 60.0f, 1.0f);
+    engine.end(canvas);
+    return canvas.get(200, 60);
+  };
+  Color plain = run(false), dragged = run(true);
+  assert(plain.b > plain.r);            // el pincel normal usa su color
+  assert(dragged.a > 0);
+  assert(dragged.r > 160 && dragged.r > dragged.b + 60);  // el dedo arrastra el rojo
+}
+
+static void testAirbrushBuildup() {
+  auto alphaAfterIdle = [](bool flowTime) {
+    TileCanvas canvas(120, 120);
+    Brush b;
+    b.radius = 20.0f;
+    b.hardness = 1.0f;
+    b.flow = 0.1f;
+    b.buildup = true;
+    b.flowTime = flowTime;
+    b.flowRate = 60.0f;
+    StrokeEngine engine;
+    engine.begin(canvas, b, 3);
+    StrokeSample s;
+    s.x = 60.0f;
+    s.y = 60.0f;
+    s.pressure = 1.0f;
+    engine.feed(s);
+    engine.flush(canvas);
+    engine.idle(canvas, 0.5f);
+    engine.flush(canvas);
+    return canvas.get(60, 60).a;
+  };
+  assert(alphaAfterIdle(false) < 40);
+  assert(alphaAfterIdle(true) > 180);
 }
 
 static void testBrushCurves() {
@@ -781,6 +858,9 @@ int main() {
   testDuplicateLayer();
   testCurveEval();
   testBrushPresets();
+  testWatercolorSpread();
+  testSmudgeDragsColor();
+  testAirbrushBuildup();
   testBrushCurves();
   testTipShapes();
   testVelocityDynamics();

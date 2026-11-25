@@ -42,6 +42,11 @@ inline uint8_t toSrgb(float linear) {
   return linearToSrgbTable()[static_cast<int>(c * 4095.0f)];
 }
 
+inline uint8_t lerp(uint8_t a, uint8_t b, float t) {
+  t = t <= 0.0f ? 0.0f : (t >= 1.0f ? 1.0f : t);
+  return static_cast<uint8_t>(a + (b - a) * t);
+}
+
 inline uint8_t toByte(float v) {
   long i = std::lround(v * 255.0f);
   return static_cast<uint8_t>(i < 0 ? 0 : (i > 255 ? 255 : i));
@@ -85,6 +90,7 @@ inline Color blendOver(Color dst, Color src, float alpha, Blend mode) {
       return Color{dst.r, dst.g, dst.b, toByte(oa)};
     }
     case Blend::Normal:
+    case Blend::Smudge:
       break;
   }
 

@@ -137,9 +137,10 @@ Riesgo: corrupción de documento (mitigación: escritura atómica + CRC + copia 
 ### F3 — Motor de pincel (10 días) — **en curso**
 
 Progreso: curvas de dinámica con evaluación monótona, puntas cuadrada/tiza/rociado con ruido
-determinista, velocidad→tamaño/espaciado, dispersión y ángulo por semilla, biblioteca de 7 presets
-en el núcleo y selector en el inspector. Falta: aerógrafo por tiempo, acuarela de doble búfer, dedo,
-editor de curvas, atlas con texturas y banco comparativo.
+determinista, velocidad→tamaño/espaciado, dispersión y ángulo por semilla, aerógrafo de flujo continuo
+con acumulación, acuarela con difusión y reborde, dedo con arrastre ponderado por alfa, biblioteca de
+9 presets, editor de curvas en el inspector y banco comparativo (`make bench`). Falta: atlas de
+texturas importadas, histéresis del estabilizador, presets de usuario y revisión visual del gate.
 
 **Objetivo**: pincel expresivo y estable, con paridad conceptual al análisis.
 

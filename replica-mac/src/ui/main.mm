@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #import "CanvasView.h"
+#import "CurveEditor.h"
 #include "core/BrushPresets.h"
 #include "core/Types.h"
 
@@ -135,6 +136,9 @@
 @property(nonatomic, strong) NSMutableDictionary<NSNumber*, NSSlider*>* sliders;
 @property(nonatomic, strong) NSMutableDictionary<NSNumber*, NSTextField*>* values;
 @property(nonatomic, strong) NSButton* followButton;
+@property(nonatomic, strong) CurveEditor* curveEditor;
+@property(nonatomic, strong) NSSegmentedControl* curvePick;
+@property(nonatomic) BOOL syncingCurves;
 @property(nonatomic, strong) NSStackView* layerList;
 @property(nonatomic, strong) NSTimer* autosaveTimer;
 @end
@@ -508,6 +512,31 @@
   self.followButton = follow;
   [stack addArrangedSubview:follow];
 
+  [stack addArrangedSubview:[self label:@"DINÁMICA" size:10 mono:YES]];
+  NSSegmentedControl* curvePick =
+      [NSSegmentedControl segmentedControlWithLabels:@[ @"Tamaño", @"Opacidad", @"Flujo" ]
+                                        trackingMode:NSSegmentSwitchTrackingSelectOne
+                                              target:self
+                                              action:@selector(curvePicked:)];
+  curvePick.selectedSegment = 0;
+  self.curvePick = curvePick;
+  [stack addArrangedSubview:curvePick];
+
+  CurveEditor* editor = [[CurveEditor alloc] initWithFrame:NSMakeRect(0, 0, 228, 96)];
+  editor.translatesAutoresizingMaskIntoConstraints = NO;
+  [editor.heightAnchor constraintEqualToConstant:96].active = YES;
+  [editor.widthAnchor constraintEqualToConstant:228].active = YES;
+  __weak AppDelegate* weakDeck = self;
+  editor.onChange = ^{
+    if (!weakDeck.syncingCurves) [weakDeck curveEdited];
+  };
+  self.curveEditor = editor;
+  [stack addArrangedSubview:editor];
+
+  NSButton* curveReset = [self textButton:@"Restablecer curva" action:@selector(curveReset:)];
+  curveReset.font = [NSFont systemFontOfSize:11];
+  [stack addArrangedSubview:curveReset];
+
   NSBox* sepFill = [NSBox new];
   sepFill.title = @"";
   sepFill.translatesAutoresizingMaskIntoConstraints = NO;
@@ -868,6 +897,35 @@
   }
   self.colorWell.color = self.canvas.currentColor;
   [self syncFollow:self.followButton];
+  [self syncCurve];
+}
+
+- (int)selectedCurve { return (int)self.curvePick.selectedSegment; }
+
+- (void)syncCurve {
+  if (!self.curveEditor) return;
+  int which = [self selectedCurve];
+  self.syncingCurves = YES;
+  int count = [self.canvas pressureCurvePointCount:which];
+  [self.curveEditor setPointCount:count];
+  for (int i = 0; i < count; ++i)
+    [self.curveEditor setPoint:[self.canvas pressureCurvePoint:i of:which] atIndex:i];
+  self.syncingCurves = NO;
+}
+
+- (void)curvePicked:(id)sender { (void)sender; [self syncCurve]; }
+
+- (void)curveEdited {
+  int which = [self selectedCurve];
+  for (int i = 0; i < [self.curveEditor pointCount]; ++i)
+    [self.canvas setPressureCurvePoint:i of:which to:[self.curveEditor pointAtIndex:i]];
+}
+
+- (void)curveReset:(id)sender {
+  (void)sender;
+  [self.canvas resetPressureCurve:[self selectedCurve]];
+  [self syncCurve];
+  [self syncControls];
 }
 
 - (void)colorChanged:(NSColorWell*)sender { [self.canvas setColor:sender.color]; }

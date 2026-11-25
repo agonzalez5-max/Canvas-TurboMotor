@@ -11,7 +11,7 @@ OBJCFLAGS:= -fobjc-arc -fmodules
 LDFLAGS  := -framework Cocoa -framework QuartzCore -framework UniformTypeIdentifiers -lz
 SIGN_ID  ?= -
 
-.PHONY: all app run clean check test perf selftest
+.PHONY: all app run clean check test perf selftest bench
 
 all: app
 
@@ -50,6 +50,14 @@ perf: build/perf_stamp
 
 selftest: app
 	CSP_SELFTEST=1 ./build/ReplicaCSP.app/Contents/MacOS/ReplicaCSP
+
+bench: build/bench_strokes
+	./build/bench_strokes
+	sips -s format png build/bench_strokes.ppm --out build/bench_strokes.png >/dev/null
+
+build/bench_strokes: tests/bench_strokes.cpp $(filter-out %main.o,$(OBJ))
+	@mkdir -p build
+	$(CXX) $(ARCHS) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
 
 build/perf_stamp: tests/perf_stamp.cpp $(filter-out %main.o,$(OBJ))
 	@mkdir -p build
