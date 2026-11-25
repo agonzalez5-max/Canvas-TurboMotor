@@ -6,7 +6,7 @@ SRC_CPP  := $(shell find src/core -name '*.cpp')
 SRC_MM   := $(shell find src/ui -name '*.mm')
 OBJ      := $(patsubst src/%.cpp,$(OBJDIR)/%.o,$(SRC_CPP)) $(patsubst src/%.mm,$(OBJDIR)/%.o,$(SRC_MM))
 ARCHS    ?= -arch arm64
-CXXFLAGS := -std=c++17 -O2 -g -Wall -Wextra -Wno-unused-parameter -Isrc
+CXXFLAGS := -std=c++17 -O2 -g -Wall -Wextra -Wno-unused-parameter -Isrc -MMD -MP
 OBJCFLAGS:= -fobjc-arc -fmodules
 LDFLAGS  := -framework Cocoa -framework QuartzCore -framework UniformTypeIdentifiers
 SIGN_ID  ?= -
@@ -57,3 +57,5 @@ build/perf_stamp: tests/perf_stamp.cpp $(filter-out %main.o,$(OBJ))
 
 clean:
 	rm -rf build
+
+-include $(OBJ:.o=.d)

@@ -4,10 +4,14 @@
 #include <climits>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <vector>
 
 #include "core/Brush.h"
+#include "core/CanvasRenderer.h"
+#include "core/Shapes.h"
+#include "core/StrokeEngine.h"
 #include "core/TileCanvas.h"
 #include "core/UndoStack.h"
 #include "core/base/Stats.h"
@@ -15,9 +19,9 @@
 #include "core/input/StrokeSample.h"
 
 static const CGFloat kMinZoom = 0.02;
-static const CGFloat kMaxZoom = 16.0;
-static const int kCanvasW = 8000;
-static const int kCanvasH = 8000;
+static const CGFloat kMaxZoom = 32.0;
+static const int kDefaultW = 2400;
+static const int kDefaultH = 1800;
 
 static void releasePixels(void* info, const void* data, size_t size) {
   (void)info; (void)size;
@@ -31,48 +35,84 @@ static void rotatePoint(float& x, float& y, float angle) {
   x = nx; y = ny;
 }
 
+static NSColor* colorFromColor(Color c) {
+  return [NSColor colorWithSRGBRed:c.r / 255.0 green:c.g / 255.0 blue:c.b / 255.0 alpha:1.0];
+}
+
 @interface CanvasView () {
   std::unique_ptr<TileCanvas> _canvas;
   std::unique_ptr<UndoStack> _undo;
   std::unique_ptr<SampleQueue> _queue;
-  Brush _brush;
-  NSPoint _cam;            // punto de lienzo en el centro de la vista
-  CGFloat _rotation;       // radianes
-  NSPoint _lastPoint;      // última muestra aplicada (lienzo)
-  NSPoint _hover;          // cursor en coords de vista
+  std::unique_ptr<StrokeEngine> _engine;
+  Brush _toolBrushes[3];
+  CGFloat _fillTolerance;
+  Brush* _brush;
+  CanvasTool _tool;
+  NSPoint _cam;
+  CGFloat _rotation;
+  CGFloat _zoom;
+  NSPoint _lastPoint;
+  NSPoint _lastView;
+  NSPoint _hover;
   NSPoint _panLast;
+  NSPoint _shapeStart;
+  NSPoint _shapeCurrent;
   BOOL _strokeActive;
+  BOOL _shapeActive;
   BOOL _panning;
   BOOL _spaceDown;
-  BOOL _eraser;
   BOOL _tabletNear;
+  BOOL _cursorHidden;
   NSTimer* _timer;
   NSTrackingArea* _tracking;
   Stats _stats;
   int _tickCount;
+  CGImageRef _cacheImage;
+  RectI _cacheRegion;
+  CGFloat _cacheZoom, _cacheRotation, _cacheScale;
+  NSPoint _cacheCam;
+  uint64_t _cacheRevision;
 }
-
-- (NSPoint)canvasFromView:(NSPoint)viewPoint;
-- (RectI)visibleCanvas;
-- (void)drawHud;
-- (StrokeSample)sampleFor:(NSEvent*)event at:(NSPoint)viewPoint;
-- (void)drainSamples;
-- (void)strokeTo:(NSPoint)p pressure:(float)pressure;
-- (void)notify;
 @end
 
 @implementation CanvasView
 
 - (instancetype)initWithFrame:(NSRect)frame {
   if ((self = [super initWithFrame:frame])) {
-    _canvas = std::make_unique<TileCanvas>(kCanvasW, kCanvasH);
-    _undo = std::make_unique<UndoStack>(200);
+    self.wantsLayer = YES;
+    self.layer.masksToBounds = YES;
+    _canvas = std::make_unique<TileCanvas>(kDefaultW, kDefaultH);
+    _undo = std::make_unique<UndoStack>(300);
     _queue = std::make_unique<SampleQueue>(8192);
-    _zoom = 0.12;
-    _cam = NSMakePoint(kCanvasW / 2.0, kCanvasH / 2.0);
-    _rotation = 0;
-    _brush.color = Color{30, 90, 220, 255};
-    _hover = NSMakePoint(-100, -100);
+    _engine = std::make_unique<StrokeEngine>();
+
+    Brush def;
+    def.color = Color{28, 86, 214, 255};
+    _toolBrushes[0] = def;
+
+    Brush pencil;
+    pencil.hardness = 0.98f;
+    pencil.spacing = 0.05f;
+    pencil.smoothing = 0.08f;
+    pencil.sizePressure = 0.25f;
+    pencil.opacityPressure = 0.0f;
+    pencil.minRadius = 0.3f;
+    pencil.color = def.color;
+    _toolBrushes[1] = pencil;
+
+    Brush eraser;
+    eraser.hardness = 0.75f;
+    eraser.spacing = 0.08f;
+    eraser.smoothing = 0.25f;
+    eraser.color = Color{0, 0, 0, 255};
+    _toolBrushes[2] = eraser;
+
+    _brush = &_toolBrushes[0];
+    _fillTolerance = 0.12;
+    _tool = CanvasToolBrush;
+    _zoom = 0.3;
+    _cam = NSMakePoint(_canvas->width() / 2.0, _canvas->height() / 2.0);
+    _hover = NSMakePoint(-1000, -1000);
 
     _timer = [NSTimer timerWithTimeInterval:1.0 / 120.0
                                      target:self
@@ -85,7 +125,10 @@ static void rotatePoint(float& x, float& y, float angle) {
   return self;
 }
 
-- (void)dealloc { [_timer invalidate]; }
+- (void)dealloc {
+  [_timer invalidate];
+  if (_cacheImage) CGImageRelease(_cacheImage);
+}
 
 - (BOOL)isFlipped { return YES; }
 - (BOOL)acceptsFirstResponder { return YES; }
@@ -94,13 +137,83 @@ static void rotatePoint(float& x, float& y, float angle) {
 - (void)updateTrackingAreas {
   [super updateTrackingAreas];
   if (_tracking) [self removeTrackingArea:_tracking];
-  _tracking = [[NSTrackingArea alloc] initWithRect:self.bounds
-                                           options:NSTrackingMouseMoved | NSTrackingActiveInKeyWindow |
-                                                   NSTrackingInVisibleRect
-                                             owner:self
-                                          userInfo:nil];
+  _tracking = [[NSTrackingArea alloc]
+      initWithRect:self.bounds
+           options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited |
+                   NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect
+             owner:self
+          userInfo:nil];
   [self addTrackingArea:_tracking];
 }
+
+#pragma mark - Propiedades
+
+- (int)canvasWidth { return _canvas->width(); }
+- (int)canvasHeight { return _canvas->height(); }
+
+- (void)setTool:(CanvasTool)tool {
+  if (tool == _tool) return;
+  _tool = tool;
+  switch (tool) {
+    case CanvasToolBrush:
+    case CanvasToolLine:
+    case CanvasToolRect:
+    case CanvasToolEllipse:
+    case CanvasToolFill:
+    case CanvasToolPicker:
+      _brush = &_toolBrushes[0];
+      break;
+    case CanvasToolPencil: _brush = &_toolBrushes[1]; break;
+    case CanvasToolEraser: _brush = &_toolBrushes[2]; break;
+    case CanvasToolHand: break;
+  }
+  if (self.onToolChanged) self.onToolChanged();
+  if (self.onBrushChanged) self.onBrushChanged();
+  [self.window invalidateCursorRectsForView:self];
+  [self setNeedsDisplay:YES];
+  [self notify];
+}
+
+- (NSString*)toolName {
+  switch (_tool) {
+    case CanvasToolBrush: return @"Pincel";
+    case CanvasToolPencil: return @"Lápiz";
+    case CanvasToolEraser: return @"Borrador";
+    case CanvasToolFill: return @"Relleno";
+    case CanvasToolLine: return @"Línea";
+    case CanvasToolRect: return @"Rectángulo";
+    case CanvasToolEllipse: return @"Elipse";
+    case CanvasToolPicker: return @"Cuentagotas";
+    case CanvasToolHand: return @"Mano";
+  }
+  return @"";
+}
+
+- (CGFloat)zoom { return _zoom; }
+- (void)setZoom:(CGFloat)zoom { [self zoomTo:zoom around:NSMakePoint(NSMidX(self.bounds), NSMidY(self.bounds))]; }
+
+- (CGFloat)rotation { return _rotation; }
+- (void)setRotation:(CGFloat)rotation {
+  _rotation = std::remainder(rotation, 2.0 * M_PI);
+  [self setNeedsDisplay:YES];
+  if (self.onViewChanged) self.onViewChanged();
+  [self notify];
+}
+
+- (CGFloat)brushRadius { return _brush->radius; }
+- (CGFloat)brushHardness { return _brush->hardness; }
+- (CGFloat)brushOpacity { return _brush->opacity; }
+- (CGFloat)brushFlow { return _brush->flow; }
+- (CGFloat)brushSpacing { return _brush->spacing; }
+- (CGFloat)brushSmoothing { return _brush->smoothing; }
+- (CGFloat)pressureSize { return _brush->sizePressure; }
+- (CGFloat)pressureOpacity { return _brush->opacityPressure; }
+- (CGFloat)brushRoundness { return _brush->roundness; }
+- (CGFloat)brushAngle { return _brush->angle * 180.0 / M_PI; }
+- (CGFloat)tiltSize { return _brush->tiltSize; }
+- (CGFloat)taperIn { return _brush->taperIn; }
+- (CGFloat)taperOut { return _brush->taperOut; }
+- (NSColor*)currentColor { return colorFromColor(_brush->color); }
 
 #pragma mark - Métricas
 
@@ -108,47 +221,111 @@ static void rotatePoint(float& x, float& y, float angle) {
   if (!self.onStatus) return;
   double mb = (double)_canvas->tileCount() * 256.0 * 256.0 * 4.0 / (1024.0 * 1024.0);
   self.onStatus([NSString stringWithFormat:
-      @"%@ · %.0f%% zoom · %.0f° · baldosas %zu · %.1f MB · p95 %.1f ms · %.0f evt/s · cola %zu",
-      _eraser ? @"Borrador" : @"Pincel", _zoom * 100.0, _rotation * 180.0 / M_PI,
-      _canvas->tileCount(), mb, _stats.p95FrameMs(), _stats.eventsPerSecond(), _queue->pending()]);
+      @"%@ · %.0f%% · %.0f° · %d×%d · baldosas %zu · %.1f MB · p95 %.1f ms · %.0f evt/s · cola %zu",
+      [self toolName], _zoom * 100.0, _rotation * 180.0 / M_PI, _canvas->width(),
+      _canvas->height(), _canvas->tileCount(), mb, _stats.p95FrameMs(), _stats.eventsPerSecond(),
+      _queue->pending()]);
 }
 
-#pragma mark - API
+#pragma mark - API de pincel
 
-- (BOOL)eraserActive { return _eraser; }
-
-- (void)selectBrush {
-  _eraser = NO; _brush.mode = Blend::Normal;
-  if (self.onToolChanged) self.onToolChanged();
-  [self notify];
-}
-
-- (void)selectEraser {
-  _eraser = YES; _brush.mode = Blend::Erase;
-  if (self.onToolChanged) self.onToolChanged();
+- (void)brushChanged {
+  if (self.onBrushChanged) self.onBrushChanged();
+  [self setNeedsDisplay:YES];
   [self notify];
 }
 
 - (void)setColor:(NSColor*)color {
-  NSColor* rgb = [color colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]];
-  _brush.color = Color{(uint8_t)(rgb.redComponent * 255.0), (uint8_t)(rgb.greenComponent * 255.0),
-                       (uint8_t)(rgb.blueComponent * 255.0), 255};
+  NSColor* rgb = [color colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+  _brush->color = Color{(uint8_t)std::lround(rgb.redComponent * 255.0),
+                        (uint8_t)std::lround(rgb.greenComponent * 255.0),
+                        (uint8_t)std::lround(rgb.blueComponent * 255.0), 255};
+  if (self.onBrushChanged) self.onBrushChanged();
 }
 
-- (void)setRadius:(CGFloat)radius { _brush.radius = std::max(1.0f, (float)radius); }
-- (void)setHardness:(CGFloat)hardness { _brush.hardness = std::min(0.999f, std::max(0.0f, (float)hardness)); }
+- (void)setRadius:(CGFloat)radius {
+  _brush->radius = std::max(0.5f, (float)radius);
+  [self brushChanged];
+}
+- (void)setHardness:(CGFloat)value {
+  _brush->hardness = std::min(0.995f, std::max(0.0f, (float)value));
+  [self brushChanged];
+}
+- (void)setOpacity:(CGFloat)value {
+  _brush->opacity = std::min(1.0f, std::max(0.01f, (float)value));
+  [self brushChanged];
+}
+- (void)setFlow:(CGFloat)value {
+  _brush->flow = std::min(1.0f, std::max(0.02f, (float)value));
+  [self brushChanged];
+}
+- (void)setSpacing:(CGFloat)value {
+  _brush->spacing = std::min(2.0f, std::max(0.02f, (float)value));
+  [self brushChanged];
+}
+- (void)setSmoothing:(CGFloat)value {
+  _brush->smoothing = std::min(0.95f, std::max(0.0f, (float)value));
+  [self brushChanged];
+}
+- (void)setPressureSize:(CGFloat)value {
+  _brush->sizePressure = std::min(1.0f, std::max(0.0f, (float)value));
+  [self brushChanged];
+}
+- (void)setPressureOpacity:(CGFloat)value {
+  _brush->opacityPressure = std::min(1.0f, std::max(0.0f, (float)value));
+  [self brushChanged];
+}
+- (void)setRoundness:(CGFloat)value {
+  _brush->roundness = std::min(1.0f, std::max(0.05f, (float)value));
+  [self brushChanged];
+}
+- (void)setAngleDegrees:(CGFloat)degrees {
+  _brush->angle = (float)(degrees * M_PI / 180.0);
+  [self brushChanged];
+}
+- (void)setTiltSize:(CGFloat)value {
+  _brush->tiltSize = std::min(1.0f, std::max(0.0f, (float)value));
+  [self brushChanged];
+}
+- (void)setTaperIn:(CGFloat)value {
+  _brush->taperIn = std::max(0.0f, (float)value);
+  [self brushChanged];
+}
+- (void)setTaperOut:(CGFloat)value {
+  _brush->taperOut = std::max(0.0f, (float)value);
+  [self brushChanged];
+}
+
+- (void)setAngleFollowsDirection:(BOOL)value {
+  _brush->angleFollowsDirection = value;
+  [self brushChanged];
+}
+
+- (BOOL)angleFollowsDirection { return _brush->angleFollowsDirection; }
+
+- (void)setFillTolerance:(CGFloat)value {
+  _fillTolerance = std::min(1.0f, std::max(0.0f, (float)value));
+  [self notify];
+}
+
+- (CGFloat)fillTolerance { return _fillTolerance; }
+
+#pragma mark - Acciones
 
 - (void)undo {
+  if (_engine->active()) return;
   if (_undo->undo(*_canvas)) [self setNeedsDisplay:YES];
   [self notify];
 }
 
 - (void)redo {
+  if (_engine->active()) return;
   if (_undo->redo(*_canvas)) [self setNeedsDisplay:YES];
   [self notify];
 }
 
 - (void)clearCanvas {
+  if (_engine->active()) return;
   _undo->snapshot(*_canvas, _canvas->bounds());
   _canvas->clear();
   [self setNeedsDisplay:YES];
@@ -156,37 +333,80 @@ static void rotatePoint(float& x, float& y, float angle) {
 }
 
 - (void)fitToWindow {
-  CGFloat zx = (self.bounds.size.width - 64) / (CGFloat)kCanvasW;
-  CGFloat zy = (self.bounds.size.height - 64) / (CGFloat)kCanvasH;
+  CGFloat zx = (self.bounds.size.width - 96) / (CGFloat)_canvas->width();
+  CGFloat zy = (self.bounds.size.height - 96) / (CGFloat)_canvas->height();
   _zoom = std::min(kMaxZoom, std::max(kMinZoom, std::min(zx, zy)));
-  _cam = NSMakePoint(kCanvasW / 2.0, kCanvasH / 2.0);
+  _cam = NSMakePoint(_canvas->width() / 2.0, _canvas->height() / 2.0);
   [self setNeedsDisplay:YES];
+  if (self.onViewChanged) self.onViewChanged();
   [self notify];
 }
 
+- (void)actualSize {
+  [self zoomTo:1.0 around:NSMakePoint(NSMidX(self.bounds), NSMidY(self.bounds))];
+}
+
 - (void)rotateBy:(CGFloat)radians {
-  _rotation += radians;
-  [self setNeedsDisplay:YES];
-  [self notify];
+  self.rotation = _rotation + radians;
+}
+
+- (void)resetRotation { self.rotation = 0; }
+
+- (void)zoomBy:(CGFloat)factor {
+  [self zoomTo:_zoom * factor around:NSMakePoint(NSMidX(self.bounds), NSMidY(self.bounds))];
 }
 
 - (void)zoomTo:(CGFloat)zoom around:(NSPoint)viewPoint {
   NSPoint before = [self canvasFromView:viewPoint];
   _zoom = std::min(kMaxZoom, std::max(kMinZoom, zoom));
-  // Mantiene el punto bajo el cursor.
   NSPoint after = [self canvasFromView:viewPoint];
   _cam.x += before.x - after.x;
   _cam.y += before.y - after.y;
   [self setNeedsDisplay:YES];
+  [self clampCamera];
+  if (self.onViewChanged) self.onViewChanged();
   [self notify];
 }
+
+- (void)clampCamera {
+  // Deja al menos 40 pt de lienzo a la vista.
+  CGFloat margin = 40.0 / _zoom;
+  _cam.x = std::min((CGFloat)_canvas->width() + margin, std::max(-margin, _cam.x));
+  _cam.y = std::min((CGFloat)_canvas->height() + margin, std::max(-margin, _cam.y));
+}
+
+- (void)newCanvasWithWidth:(int)width height:(int)height {
+  if (_engine->active()) _engine->cancel(*_canvas);
+  _canvas = std::make_unique<TileCanvas>(std::max(16, width), std::max(16, height));
+  _cacheRevision = 0;
+  _undo->clear();
+  _queue->resetCounters();
+  [self fitToWindow];
+}
+
+- (void)resizeCanvasToWidth:(int)width height:(int)height {
+  if (_engine->active()) return;
+  _undo->snapshot(*_canvas, _canvas->bounds());
+  _canvas->resize(std::max(16, width), std::max(16, height));
+  _cacheRevision = 0;
+  [self fitToWindow];
+}
+
+- (void)centerOnCanvasPoint:(NSPoint)point {
+  _cam = point;
+  [self clampCamera];
+  [self setNeedsDisplay:YES];
+  if (self.onViewChanged) self.onViewChanged();
+}
+
+#pragma mark - Exportar y miniatura
 
 - (BOOL)exportPNGTo:(NSURL*)url error:(NSError**)error {
   size_t bytes = (size_t)_canvas->width() * _canvas->height() * 4;
   uint8_t* buffer = static_cast<uint8_t*>(malloc(bytes));
   if (!buffer) {
     if (error) *error = [NSError errorWithDomain:@"ReplicaCSP" code:2
-                                           userInfo:@{NSLocalizedDescriptionKey: @"Sin memoria"}];
+                                           userInfo:@{NSLocalizedDescriptionKey : @"Sin memoria"}];
     return NO;
   }
   _canvas->compositeInto(buffer, Color{255, 255, 255, 255});
@@ -195,7 +415,7 @@ static void rotatePoint(float& x, float& y, float angle) {
   CGDataProviderRef provider = CGDataProviderCreateWithData(nullptr, buffer, bytes, releasePixels);
   CGImageRef image = CGImageCreate(_canvas->width(), _canvas->height(), 8, 32,
                                    (size_t)_canvas->width() * 4, space,
-                                   kCGImageAlphaLast | kCGBitmapByteOrderDefault, provider,
+                                   kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big, provider,
                                    nullptr, false, kCGRenderingIntentDefault);
   CGImageDestinationRef dest =
       CGImageDestinationCreateWithURL((__bridge CFURLRef)url, CFSTR("public.png"), 1, nullptr);
@@ -211,41 +431,122 @@ static void rotatePoint(float& x, float& y, float angle) {
 
   if (!ok && error) {
     *error = [NSError errorWithDomain:@"ReplicaCSP" code:1
-                             userInfo:@{NSLocalizedDescriptionKey: @"No se pudo escribir el PNG"}];
+                             userInfo:@{NSLocalizedDescriptionKey : @"No se pudo escribir el PNG"}];
   }
   return ok;
+}
+
+- (void)renderThumbnailInto:(void*)rgba maxWidth:(int)maxW maxHeight:(int)maxH
+                   outWidth:(int*)outW outHeight:(int*)outH {
+  RenderOptions o;
+  renderThumbnail(*_canvas, maxW, maxH, static_cast<uint8_t*>(rgba), o, outW, outH);
+}
+
+- (void)getVisibleCanvasRect:(void*)rect {
+  *static_cast<RectI*>(rect) = [self visibleCanvas];
 }
 
 #pragma mark - Autoprueba
 
 - (void)selftestStart {
-  _cam = NSMakePoint(kCanvasW / 2.0, kCanvasH / 2.0);
+  self.tool = CanvasToolBrush;
+  _cam = NSMakePoint(_canvas->width() / 2.0, _canvas->height() / 2.0);
   _zoom = 0.6;
   [self.window makeFirstResponder:self];
   _strokeActive = YES;
   _undo->beginStroke(*_canvas);
-  _lastPoint = NSMakePoint(4000, 4000);
+  _engine->begin(*_canvas, *_brush, 7);
+  _lastPoint = NSMakePoint(_canvas->width() / 2.0, _canvas->height() / 2.0);
   StrokeSample first;
-  first.x = 4000; first.y = 4000; first.pressure = 0.9f;
+  first.x = _lastPoint.x;
+  first.y = _lastPoint.y;
+  first.pressure = 0.9f;
   first.timeNs = Stats::nowNs();
-  _canvas->stamp(_brush, first.x, first.y, first.pressure, _brush.radius);
+  _engine->feed(first);
+  _engine->flush(*_canvas);
 }
 
 - (void)selftestPush {
   static float t = 0;
   t += 0.035f;
   StrokeSample s;
-  s.x = 4000.0f + std::sin(t * 1.7f) * 300.0f;
-  s.y = 4000.0f + t * 180.0f;
+  s.x = _canvas->width() / 2.0f + std::sin(t * 1.7f) * 260.0f;
+  s.y = _canvas->height() / 2.0f + t * 150.0f;
   s.pressure = 0.35f + 0.55f * (0.5f + 0.5f * std::sin(t * 0.7f));
-  s.timeNs = Stats::nowNs() - 1'500'000;  // latencia simulada de 1,5 ms
+  s.timeNs = Stats::nowNs() - 1'500'000;
   _queue->push(s);
 }
 
 - (void)selftestEnd {
   [self drainSamples];
+  _engine->end(*_canvas);
   _strokeActive = NO;
   _undo->endStroke();
+}
+
+- (void)runVisualDemo {
+  CGFloat cx = _canvas->width() / 2.0, cy = _canvas->height() / 2.0;
+  _cam = NSMakePoint(cx, cy);
+  _zoom = 0.62;
+
+  Brush b = _toolBrushes[0];
+  b.radius = 34;
+  b.opacity = 0.8f;
+  b.smoothing = 0.75f;
+  b.taperIn = 50;
+  b.taperOut = 110;
+  b.sizePressure = 0.85f;
+  _undo->beginStroke(*_canvas);
+  _engine->begin(*_canvas, b, 41);
+  for (int i = 0; i < 110; ++i) {
+    StrokeSample s;
+    s.x = cx - 500 + i * 9.0f;
+    s.y = cy + std::sin(i * 0.15f) * 190.0f;
+    s.pressure = 0.55f + 0.45f * std::sin(i * 0.09f);
+    _engine->feed(s);
+    if (i % 5 == 0) _engine->flush(*_canvas);
+  }
+  _engine->end(*_canvas);
+  _undo->endStroke();
+
+  Brush outline = _toolBrushes[1];
+  outline.radius = 7;
+  outline.color = Color{218, 42, 60, 255};
+  _undo->beginStroke(*_canvas);
+  _engine->begin(*_canvas, outline, 42);
+  traceShape(*_engine, ShapeKind::Ellipse, cx + 120, cy - 250, cx + 470, cy + 40, 1.0f);
+  traceShape(*_engine, ShapeKind::Rectangle, cx - 450, cy - 280, cx - 120, cy - 120, 1.0f);
+  _engine->end(*_canvas);
+  _undo->endStroke();
+
+  _canvas->floodFill((int)(cx - 285), (int)(cy - 200), Color{250, 198, 42, 255}, 0.08f,
+                     Blend::Normal, 0.8f);
+
+  Brush green = _toolBrushes[0];
+  green.color = Color{24, 168, 112, 255};
+  green.radius = 26;
+  green.hardness = 0.4f;
+  green.roundness = 0.25f;
+  green.angle = 0.6f;
+  green.spacing = 0.08f;
+  green.taperIn = 30;
+  green.taperOut = 30;
+  green.smoothing = 0.5f;
+  green.angleFollowsDirection = true;
+  _undo->beginStroke(*_canvas);
+  _engine->begin(*_canvas, green, 43);
+  for (int i = 0; i < 70; ++i) {
+    StrokeSample s;
+    s.x = cx - 420 + i * 11.0f;
+    s.y = cy + 180 + std::sin(i * 0.25f) * 60.0f;
+    s.pressure = 1.0f;
+    _engine->feed(s);
+  }
+  _engine->end(*_canvas);
+  _undo->endStroke();
+
+  [self setNeedsDisplay:YES];
+  [self notify];
 }
 
 - (void)printMetrics {
@@ -264,8 +565,19 @@ static void rotatePoint(float& x, float& y, float angle) {
   return NSMakePoint(_cam.x + dx, _cam.y + dy);
 }
 
-- (RectI)visibleCanvas {
+- (NSPoint)viewFromCanvas:(NSPoint)p {
   NSPoint c = NSMakePoint(NSMidX(self.bounds), NSMidY(self.bounds));
+  float dx = (float)(p.x - _cam.x), dy = (float)(p.y - _cam.y);
+  rotatePoint(dx, dy, (float)_rotation);
+  return NSMakePoint(c.x + dx * _zoom, c.y + dy * _zoom);
+}
+
+- (BOOL)canvasContainsViewPoint:(NSPoint)v {
+  NSPoint p = [self canvasFromView:v];
+  return p.x >= 0 && p.y >= 0 && p.x < _canvas->width() && p.y < _canvas->height();
+}
+
+- (RectI)visibleCanvas {
   NSPoint corners[4] = {{0, 0}, {self.bounds.size.width, 0},
                         {self.bounds.size.width, self.bounds.size.height},
                         {0, self.bounds.size.height}};
@@ -275,11 +587,9 @@ static void rotatePoint(float& x, float& y, float angle) {
     x0 = std::min(x0, (int)std::floor(p.x)); y0 = std::min(y0, (int)std::floor(p.y));
     x1 = std::max(x1, (int)std::ceil(p.x)); y1 = std::max(y1, (int)std::ceil(p.y));
   }
-  // Margen para el cursor y el redondeo.
-  int margin = (int)std::ceil(4.0 / _zoom) + 4;
-  RectI r = RectI::fromBounds(x0 - margin, y0 - margin, x1 + margin, y1 + margin);
-  (void)c;
-  return r.intersected(_canvas->bounds());
+  int margin = (int)std::ceil(24.0 / _zoom) + 4;
+  return RectI::fromBounds(x0 - margin, y0 - margin, x1 + margin, y1 + margin)
+      .intersected(_canvas->bounds());
 }
 
 #pragma mark - Dibujo
@@ -288,77 +598,159 @@ static void rotatePoint(float& x, float& y, float angle) {
   (void)dirty;
   NSTimeInterval start = [NSDate timeIntervalSinceReferenceDate];
   CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
+  CGContextSaveGState(ctx);
+  CGContextClipToRect(ctx, self.bounds);
+  CGFloat scale = self.window ? self.window.backingScaleFactor : 1.0;
 
-  CGColorRef bg = CGColorCreateGenericGray(0.12, 1.0);
+  CGColorRef bg = CGColorCreateGenericGray(0.13, 1.0);
   CGContextSetFillColorWithColor(ctx, bg);
   CGContextFillRect(ctx, self.bounds);
   CGColorRelease(bg);
 
   RectI r = [self visibleCanvas];
   if (!r.empty()) {
-    int outW = std::max(1, std::min(4096, (int)std::ceil(r.w * _zoom)));
-    int outH = std::max(1, std::min(4096, (int)std::ceil(r.h * _zoom)));
-    size_t bytes = (size_t)outW * outH * 4;
-    uint8_t* buf = static_cast<uint8_t*>(malloc(bytes));
-    if (buf) {
-      if (_zoom < 1.0) {
-        _canvas->compositeRegionScaled(r, outW, outH, buf, Color{250, 250, 252, 255});
-      } else {
-        _canvas->compositeRegion(r, buf, Color{250, 250, 252, 255});
+    BOOL valid = _cacheImage && _cacheRevision == _canvas->revision() &&
+                 _cacheZoom == _zoom && _cacheRotation == _rotation && _cacheScale == scale &&
+                 NSEqualPoints(_cacheCam, _cam) && _cacheRegion.x == r.x && _cacheRegion.y == r.y &&
+                 _cacheRegion.w == r.w && _cacheRegion.h == r.h;
+    if (!valid) {
+      int outW = std::max(1, std::min(8192, (int)std::ceil(r.w * _zoom * scale)));
+      int outH = std::max(1, std::min(8192, (int)std::ceil(r.h * _zoom * scale)));
+      size_t bytes = (size_t)outW * outH * 4;
+      uint8_t* buf = static_cast<uint8_t*>(malloc(bytes));
+      if (buf) {
+        RenderOptions o;
+        o.checkerSize = std::min(512, std::max(3, (int)std::lround(12 * scale / _zoom)));
+        renderCanvasRegion(*_canvas, r, outW, outH, buf, o);
+
+        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+        CGDataProviderRef provider =
+            CGDataProviderCreateWithData(nullptr, buf, bytes, releasePixels);
+        CGImageRef image = CGImageCreate(outW, outH, 8, 32, (size_t)outW * 4, space,
+                                         kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big, provider,
+                                         nullptr, false, kCGRenderingIntentDefault);
+        if (image) {
+          if (_cacheImage) CGImageRelease(_cacheImage);
+          _cacheImage = CGImageRetain(image);
+          _cacheRegion = r;
+          _cacheZoom = _zoom;
+          _cacheRotation = _rotation;
+          _cacheScale = scale;
+          _cacheCam = _cam;
+          _cacheRevision = _canvas->revision();
+        }
+        CGImageRelease(image);
+        CGDataProviderRelease(provider);
+        CGColorSpaceRelease(space);
       }
-
-      CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-      CGDataProviderRef provider =
-          CGDataProviderCreateWithData(nullptr, buf, bytes, releasePixels);
-      CGImageRef image = CGImageCreate(outW, outH, 8, 32, (size_t)outW * 4, space,
-                                       kCGImageAlphaLast | kCGBitmapByteOrderDefault, provider,
-                                       nullptr, false, kCGRenderingIntentDefault);
-
+    }
+    if (_cacheImage) {
       CGContextSaveGState(ctx);
       CGContextTranslateCTM(ctx, NSMidX(self.bounds), NSMidY(self.bounds));
       CGContextRotateCTM(ctx, _rotation);
       CGContextScaleCTM(ctx, _zoom, _zoom);
       CGContextTranslateCTM(ctx, -_cam.x, -_cam.y);
-      CGContextSetInterpolationQuality(ctx, _zoom >= 1.0 ? kCGInterpolationNone
-                                                         : kCGInterpolationLow);
+      CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
       CGContextTranslateCTM(ctx, r.x, r.y + r.h);
       CGContextScaleCTM(ctx, 1, -1);
-      CGContextDrawImage(ctx, CGRectMake(0, 0, r.w, r.h), image);
+      CGContextDrawImage(ctx, CGRectMake(0, 0, r.w, r.h), _cacheImage);
       CGContextRestoreGState(ctx);
-
-      if (image) CGImageRelease(image);
-      CGDataProviderRelease(provider);
-      CGColorSpaceRelease(space);
     }
   }
 
-  // Cursor de punta.
-  if (_hover.x > -1) {
-    CGFloat rad = _brush.radius * _zoom;
-    CGColorRef ring = CGColorCreateGenericGray(_eraser ? 0.85 : 0.1, 0.9);
-    CGContextSetStrokeColorWithColor(ctx, ring);
-    CGColorRelease(ring);
-    CGContextSetLineWidth(ctx, 1.0);
-    CGContextStrokeEllipseInRect(ctx, CGRectMake(_hover.x - rad, _hover.y - rad, rad * 2, rad * 2));
-  }
-
+  [self drawBorderInContext:ctx];
+  [self drawCursorInContext:ctx];
   [self drawHud];
 
   double ms = ([NSDate timeIntervalSinceReferenceDate] - start) * 1000.0;
   _stats.frame(ms);
+  CGContextRestoreGState(ctx);
+}
+
+- (void)drawBorderInContext:(CGContextRef)ctx {
+  NSPoint corners[4] = {[self viewFromCanvas:NSMakePoint(0, 0)],
+                        [self viewFromCanvas:NSMakePoint(_canvas->width(), 0)],
+                        [self viewFromCanvas:NSMakePoint(_canvas->width(), _canvas->height())],
+                        [self viewFromCanvas:NSMakePoint(0, _canvas->height())]};
+  CGMutablePathRef path = CGPathCreateMutable();
+  CGPathMoveToPoint(path, nullptr, corners[0].x, corners[0].y);
+  for (int i = 1; i < 4; ++i) CGPathAddLineToPoint(path, nullptr, corners[i].x, corners[i].y);
+  CGPathCloseSubpath(path);
+
+  CGContextSaveGState(ctx);
+  CGColorRef border = CGColorCreateGenericGray(0.0, 0.35);
+  CGContextSetStrokeColorWithColor(ctx, border);
+  CGColorRelease(border);
+  CGContextSetLineWidth(ctx, 1.0);
+  CGContextAddPath(ctx, path);
+  CGContextStrokePath(ctx);
+  CGContextRestoreGState(ctx);
+  CGPathRelease(path);
+}
+
+- (void)drawCursorInContext:(CGContextRef)ctx {
+  if (_hover.x < -100) return;
+  CGContextSaveGState(ctx);
+  CGColorRef dark = CGColorCreateGenericGray(0.0, 0.75);
+  CGColorRef light = CGColorCreateGenericGray(1.0, 0.9);
+  CGContextSetLineWidth(ctx, 1.0);
+
+  if (_strokeActive || _shapeActive || _tool == CanvasToolBrush || _tool == CanvasToolPencil ||
+      _tool == CanvasToolEraser || _tool == CanvasToolLine || _tool == CanvasToolRect ||
+      _tool == CanvasToolEllipse) {
+    CGFloat rad = std::max(1.0, _brush->radius * _zoom);
+    CGFloat round = std::max(0.05, (double)_brush->roundness);
+    CGRect rect = CGRectMake(_hover.x - rad * round, _hover.y - rad, rad * round * 2, rad * 2);
+    CGContextSetStrokeColorWithColor(ctx, dark);
+    CGContextStrokeEllipseInRect(ctx, CGRectInset(rect, -1, -1));
+    CGContextSetStrokeColorWithColor(ctx, light);
+    CGContextStrokeEllipseInRect(ctx, rect);
+    if (rad < 3.0) {
+      CGContextSetStrokeColorWithColor(ctx, dark);
+      CGContextMoveToPoint(ctx, _hover.x - 3, _hover.y);
+      CGContextAddLineToPoint(ctx, _hover.x + 3, _hover.y);
+      CGContextMoveToPoint(ctx, _hover.x, _hover.y - 3);
+      CGContextAddLineToPoint(ctx, _hover.x, _hover.y + 3);
+      CGContextStrokePath(ctx);
+    }
+  } else if (_tool == CanvasToolHand) {
+    CGContextSetStrokeColorWithColor(ctx, light);
+    CGContextStrokeEllipseInRect(ctx, CGRectMake(_hover.x - 8, _hover.y - 8, 16, 16));
+  } else {
+    CGContextSetStrokeColorWithColor(ctx, dark);
+    CGContextStrokeEllipseInRect(ctx, CGRectMake(_hover.x - 5, _hover.y - 5, 10, 10));
+    CGContextSetStrokeColorWithColor(ctx, light);
+    CGContextStrokeEllipseInRect(ctx, CGRectMake(_hover.x - 4, _hover.y - 4, 8, 8));
+    if (_tool == CanvasToolFill || _tool == CanvasToolPicker) {
+      CGContextSetStrokeColorWithColor(ctx, light);
+      CGContextMoveToPoint(ctx, _hover.x - 9, _hover.y);
+      CGContextAddLineToPoint(ctx, _hover.x + 9, _hover.y);
+      CGContextStrokePath(ctx);
+    }
+  }
+  CGContextRestoreGState(ctx);
+  CGColorRelease(dark);
+  CGColorRelease(light);
 }
 
 - (void)drawHud {
-  NSString* text = [NSString stringWithFormat:
-      @"p95 %.1f ms · %.0f evt/s · baldas %zu · %.1f MB · %.0f%% · %.0f°",
-      _stats.p95FrameMs(), _stats.eventsPerSecond(), _canvas->tileCount(),
-      (double)_canvas->tileCount() * 0.25, _zoom * 100.0, _rotation * 180.0 / M_PI];
+  NSString* text = [NSString stringWithFormat:@"%@   %.0f%%", [self toolName], _zoom * 100.0];
   NSDictionary* attrs = @{
-    NSFontAttributeName : [NSFont monospacedSystemFontOfSize:11 weight:NSFontWeightMedium],
-    NSForegroundColorAttributeName : [NSColor colorWithWhite:0.95 alpha:0.9],
-    NSBackgroundColorAttributeName : [NSColor colorWithWhite:0.0 alpha:0.45],
+    NSFontAttributeName : [NSFont monospacedSystemFontOfSize:11 weight:NSFontWeightSemibold],
+    NSForegroundColorAttributeName : [NSColor colorWithWhite:0.96 alpha:0.95],
+    NSBackgroundColorAttributeName : [NSColor colorWithWhite:0.0 alpha:0.6],
   };
   [text drawAtPoint:NSMakePoint(12, 10) withAttributes:attrs];
+
+  NSString* metrics = [NSString
+      stringWithFormat:@"p95 %.1f ms · %.0f evt/s · %.1f MB", _stats.p95FrameMs(),
+                       _stats.eventsPerSecond(), _canvas->tileCount() * 0.25];
+  NSDictionary* metricsAttrs = @{
+    NSFontAttributeName : [NSFont monospacedSystemFontOfSize:10 weight:NSFontWeightRegular],
+    NSForegroundColorAttributeName : [NSColor colorWithWhite:0.8 alpha:0.85],
+    NSBackgroundColorAttributeName : [NSColor colorWithWhite:0.0 alpha:0.55],
+  };
+  [metrics drawAtPoint:NSMakePoint(12, 28) withAttributes:metricsAttrs];
 }
 
 #pragma mark - Entrada
@@ -378,41 +770,104 @@ static void rotatePoint(float& x, float& y, float angle) {
     s.tiltY = (float)tilt.y;
     s.rotation = (float)(event.rotation * M_PI / 180.0);
   } else {
-    // Ratón: presión por velocidad (rápido = fino).
-    float dx = (float)(p.x - _lastPoint.x), dy = (float)(p.y - _lastPoint.y);
+    float dx = (float)(viewPoint.x - _lastView.x), dy = (float)(viewPoint.y - _lastView.y);
     float speed = std::sqrt(dx * dx + dy * dy);
-    s.pressure = std::max(0.25f, 1.0f - std::min(1.0f, speed / 40.0f) * 0.75f);
+    s.pressure = std::max(0.3f, 1.0f - std::min(1.0f, speed / 22.0f) * 0.65f);
   }
+  _lastView = viewPoint;
   return s;
+}
+
+- (void)beginPan:(NSEvent*)event {
+  _panning = YES;
+  _panLast = [self convertPoint:event.locationInWindow fromView:nil];
 }
 
 - (void)mouseDown:(NSEvent*)event {
   [self.window makeFirstResponder:self];
   NSPoint v = [self convertPoint:event.locationInWindow fromView:nil];
+  _hover = v;
+  _lastView = v;
 
-  if (_spaceDown || (event.modifierFlags & NSEventModifierFlagOption)) {
-    _panning = YES;
-    _panLast = v;
+  if (_spaceDown || _tool == CanvasToolHand ||
+      (event.modifierFlags & NSEventModifierFlagOption)) {
+    [self beginPan:event];
+    [self setNeedsDisplay:YES];
     return;
   }
 
-  StrokeSample s = [self sampleFor:event at:v];
-  _lastPoint = NSMakePoint(s.x, s.y);
+  NSPoint p = [self canvasFromView:v];
+  if (p.x < 0 || p.y < 0 || p.x >= _canvas->width() || p.y >= _canvas->height()) return;
+
+  if (_tool == CanvasToolPicker) {
+    Color c = _canvas->get((int)p.x, (int)p.y);
+    if (c.a > 0) {
+      if (self.onColorPicked) self.onColorPicked(colorFromColor(c));
+    }
+    return;
+  }
+
+  if (_tool == CanvasToolFill) {
+    _undo->beginStroke(*_canvas);
+    _canvas->floodFill((int)p.x, (int)p.y, _brush->color, (float)_fillTolerance, Blend::Normal,
+                       _brush->opacity);
+    _undo->endStroke();
+    [self setNeedsDisplay:YES];
+    [self notify];
+    return;
+  }
+
+  if (_tool == CanvasToolLine || _tool == CanvasToolRect || _tool == CanvasToolEllipse) {
+    _shapeActive = YES;
+    _shapeStart = p;
+    _shapeCurrent = p;
+    _undo->beginStroke(*_canvas);
+    [self restartShapeWithPressure:1.0f];
+    return;
+  }
+
+  // Pincel, lápiz y borrador.
   _strokeActive = YES;
+  _lastPoint = p;
   _undo->beginStroke(*_canvas);
-  _canvas->stamp(_brush, s.x, s.y, s.pressure, _brush.radius);
+  _engine->begin(*_canvas, *_brush, (uint32_t)Stats::nowNs());
+  StrokeSample s = [self sampleFor:event at:v];
+  _engine->feed(s);
+  _engine->flush(*_canvas);
   [self setNeedsDisplay:YES];
   [self notify];
 }
 
+- (void)restartShapeWithPressure:(float)pressure {
+  ShapeKind kind = ShapeKind::Line;
+  if (_tool == CanvasToolRect) kind = ShapeKind::Rectangle;
+  if (_tool == CanvasToolEllipse) kind = ShapeKind::Ellipse;
+  if (_engine->active()) _engine->cancel(*_canvas);
+  _engine->begin(*_canvas, *_brush, (uint32_t)Stats::nowNs());
+  traceShape(*_engine, kind, (float)_shapeStart.x, (float)_shapeStart.y,
+             (float)_shapeCurrent.x, (float)_shapeCurrent.y, pressure);
+  _engine->flush(*_canvas);
+  [self setNeedsDisplay:YES];
+}
+
 - (void)mouseDragged:(NSEvent*)event {
   NSPoint v = [self convertPoint:event.locationInWindow fromView:nil];
-
   if (_panning) {
-    _cam.x -= (v.x - _panLast.x) / _zoom;
-    _cam.y -= (v.y - _panLast.y) / _zoom;
+    NSPoint before = [self canvasFromView:_panLast];
+    NSPoint after = [self canvasFromView:v];
+    _cam.x += before.x - after.x;
+    _cam.y += before.y - after.y;
     _panLast = v;
+    [self clampCamera];
     [self setNeedsDisplay:YES];
+    if (self.onViewChanged) self.onViewChanged();
+    return;
+  }
+
+  if (_shapeActive) {
+    _shapeCurrent = [self canvasFromView:v];
+    [self restartShapeWithPressure:1.0f];
+    _hover = v;
     return;
   }
   if (!_strokeActive) return;
@@ -421,67 +876,166 @@ static void rotatePoint(float& x, float& y, float angle) {
 }
 
 - (void)mouseUp:(NSEvent*)event {
-  (void)event;
+  NSPoint v = [self convertPoint:event.locationInWindow fromView:nil];
+  _hover = v;
+  if (_panning) {
+    _panning = NO;
+    [self setNeedsDisplay:YES];
+    return;
+  }
+  if (_shapeActive) {
+    _shapeActive = NO;
+    _engine->end(*_canvas);
+    _undo->endStroke();
+    [self setNeedsDisplay:YES];
+    [self notify];
+    return;
+  }
   if (_strokeActive) {
     _strokeActive = NO;
     [self drainSamples];
+    _engine->end(*_canvas);
     _undo->endStroke();
+    [self setNeedsDisplay:YES];
   }
-  _panning = NO;
   [self notify];
 }
+
+- (void)otherMouseDown:(NSEvent*)event { [self beginPan:event]; }
+- (void)otherMouseDragged:(NSEvent*)event { [self mouseDragged:event]; }
+- (void)otherMouseUp:(NSEvent*)event { [self mouseUp:event]; }
 
 - (void)mouseMoved:(NSEvent*)event {
   _hover = [self convertPoint:event.locationInWindow fromView:nil];
   [self setNeedsDisplay:YES];
 }
 
+- (void)mouseEntered:(NSEvent*)event {
+  (void)event;
+  if (!_cursorHidden) {
+    [NSCursor hide];
+    _cursorHidden = YES;
+  }
+}
+
 - (void)mouseExited:(NSEvent*)event {
   (void)event;
-  _hover = NSMakePoint(-100, -100);
+  _hover = NSMakePoint(-1000, -1000);
+  if (_cursorHidden) {
+    [NSCursor unhide];
+    _cursorHidden = NO;
+  }
   [self setNeedsDisplay:YES];
 }
 
 - (void)tabletProximity:(NSEvent*)event {
   _tabletNear = event.isEnteringProximity;
-  if (self.onStatus) [self notify];
+  [self notify];
 }
 
 - (void)scrollWheel:(NSEvent*)event {
   NSPoint v = [self convertPoint:event.locationInWindow fromView:nil];
-  CGFloat factor = event.scrollingDeltaY > 0 ? 1.1 : 0.9;
-  [self zoomTo:_zoom * factor around:v];
+  BOOL zoom = !event.hasPreciseScrollingDeltas ||
+              (event.modifierFlags & NSEventModifierFlagCommand) != 0;
+  if (zoom) {
+    CGFloat delta = event.scrollingDeltaY;
+    if (delta == 0) return;
+    [self zoomTo:_zoom * std::pow(1.0015, delta) around:v];
+    return;
+  }
+  float dx = (float)event.scrollingDeltaX, dy = (float)event.scrollingDeltaY;
+  rotatePoint(dx, dy, (float)_rotation);
+  _cam.x -= dx / _zoom;
+  _cam.y -= dy / _zoom;
+  [self clampCamera];
+  [self setNeedsDisplay:YES];
+  if (self.onViewChanged) self.onViewChanged();
+}
+
+- (void)magnifyWithEvent:(NSEvent*)event {
+  NSPoint v = [self convertPoint:event.locationInWindow fromView:nil];
+  [self zoomTo:_zoom * (1.0 + event.magnification) around:v];
+}
+
+- (void)rotateWithEvent:(NSEvent*)event {
+  self.rotation = _rotation + event.rotation * M_PI / 180.0;
+}
+
+- (void)smartMagnifyWithEvent:(NSEvent*)event {
+  (void)event;
+  if (_zoom < 0.98) {
+    [self actualSize];
+  } else {
+    [self fitToWindow];
+  }
+}
+
+- (void)flagsChanged:(NSEvent*)event {
+  BOOL option = (event.modifierFlags & NSEventModifierFlagOption) != 0;
+  if (option) {
+    if (!_cursorHidden) { [NSCursor hide]; _cursorHidden = YES; }
+  }
+  [self setNeedsDisplay:YES];
 }
 
 - (void)keyDown:(NSEvent*)event {
   NSString* key = event.charactersIgnoringModifiers.lowercaseString;
 
-  if ([key isEqualToString:@" "]) { _spaceDown = YES; return; }
+  if (event.keyCode == 53) {  // Esc
+    if (_shapeActive || _strokeActive) {
+      _shapeActive = NO;
+      _strokeActive = NO;
+      _engine->cancel(*_canvas);
+      _undo->discardStroke();
+      [self setNeedsDisplay:YES];
+      [self notify];
+      return;
+    }
+    return;
+  }
+  if ([key isEqualToString:@" "]) { _spaceDown = YES; [self setNeedsDisplay:YES]; return; }
+
   if (event.modifierFlags & NSEventModifierFlagCommand) {
     if ([key isEqualToString:@"z"]) {
       if (event.modifierFlags & NSEventModifierFlagShift) [self redo]; else [self undo];
       return;
     }
     if ([key isEqualToString:@"0"]) { [self fitToWindow]; return; }
-    if ([key isEqualToString:@"1"]) {
-      [self zoomTo:1.0 around:NSMakePoint(NSMidX(self.bounds), NSMidY(self.bounds))];
-      return;
-    }
+    if ([key isEqualToString:@"1"]) { [self actualSize]; return; }
+    if ([key isEqualToString:@"="] || [key isEqualToString:@"+"]) { [self zoomBy:1.25]; return; }
+    if ([key isEqualToString:@"-"]) { [self zoomBy:0.8]; return; }
     return;
   }
-  if ([key isEqualToString:@"b"]) { [self selectBrush]; return; }
-  if ([key isEqualToString:@"e"]) { [self selectEraser]; return; }
-  if ([key isEqualToString:@"r"]) {
-    _rotation += (event.modifierFlags & NSEventModifierFlagShift) ? -M_PI / 12 : M_PI / 12;
-    [self setNeedsDisplay:YES]; [self notify]; return;
+
+  if ([key isEqualToString:@"b"]) { self.tool = CanvasToolBrush; return; }
+  if ([key isEqualToString:@"n"]) { self.tool = CanvasToolPencil; return; }
+  if ([key isEqualToString:@"e"]) { self.tool = CanvasToolEraser; return; }
+  if ([key isEqualToString:@"g"]) { self.tool = CanvasToolFill; return; }
+  if ([key isEqualToString:@"l"]) { self.tool = CanvasToolLine; return; }
+  if ([key isEqualToString:@"r"]) { self.tool = CanvasToolRect; return; }
+  if ([key isEqualToString:@"o"]) { self.tool = CanvasToolEllipse; return; }
+  if ([key isEqualToString:@"i"]) { self.tool = CanvasToolPicker; return; }
+  if ([key isEqualToString:@"h"]) { self.tool = CanvasToolHand; return; }
+  if ([key isEqualToString:@","]) { [self rotateBy:-M_PI / 12]; return; }
+  if ([key isEqualToString:@"."]) { [self rotateBy:M_PI / 12]; return; }
+  if ([key isEqualToString:@"["]) {
+    [self setRadius:_brush->radius / 1.12];
+    if (self.onBrushChanged) self.onBrushChanged();
+    return;
   }
-  if ([key isEqualToString:@"["]) { _brush.radius = std::max(1.0f, _brush.radius / 1.15f); [self notify]; return; }
-  if ([key isEqualToString:@"]"]) { _brush.radius = std::min(400.0f, _brush.radius * 1.15f); [self notify]; return; }
+  if ([key isEqualToString:@"]"]) {
+    [self setRadius:_brush->radius * 1.12];
+    if (self.onBrushChanged) self.onBrushChanged();
+    return;
+  }
   [super keyDown:event];
 }
 
 - (void)keyUp:(NSEvent*)event {
-  if ([event.charactersIgnoringModifiers isEqualToString:@" "]) _spaceDown = NO;
+  if ([event.charactersIgnoringModifiers isEqualToString:@" "]) {
+    _spaceDown = NO;
+    [self setNeedsDisplay:YES];
+  }
 }
 
 #pragma mark - Consumo
@@ -494,31 +1048,17 @@ static void rotatePoint(float& x, float& y, float angle) {
 
 - (void)drainSamples {
   std::vector<StrokeSample> batch;
-  batch.reserve(256);
+  batch.reserve(512);
   _queue->drain(batch);
   if (batch.empty()) return;
 
   for (const StrokeSample& s : batch) {
     _stats.event();
-    [self strokeTo:NSMakePoint(s.x, s.y) pressure:s.pressure];
+    _engine->feed(s);
   }
+  _engine->flush(*_canvas);
+  if (self.onViewChanged) self.onViewChanged();
   [self setNeedsDisplay:YES];
-}
-
-- (void)strokeTo:(NSPoint)p pressure:(float)pressure {
-  float dx = (float)(p.x - _lastPoint.x), dy = (float)(p.y - _lastPoint.y);
-  float distance = std::sqrt(dx * dx + dy * dy);
-  float spacing = std::max(1.0f, _brush.radius * 2.0f * _brush.spacing);
-  int steps = (int)std::ceil(distance / spacing);
-  steps = std::min(steps, 1024);
-
-  for (int i = 1; i <= steps; ++i) {
-    float t = (float)i / (float)steps;
-    float size = _brush.radius * (1.0f - _brush.sizePressure * (1.0f - pressure));
-    _canvas->stamp(_brush, _lastPoint.x + dx * t, _lastPoint.y + dy * t, pressure,
-                   std::max(0.5f, size));
-  }
-  _lastPoint = p;
 }
 
 @end

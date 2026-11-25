@@ -18,6 +18,8 @@ class UndoStack : public TileSink {
   // Captura incremental por baldosa.
   void beginStroke(TileCanvas& canvas);
   void endStroke();
+  // Abandona el paso en curso sin apilarlo (cancelar forma).
+  void discardStroke();
 
   // Instantánea explícita de una región (operaciones globales, p. ej. limpiar).
   void snapshot(TileCanvas& canvas, RectI region);

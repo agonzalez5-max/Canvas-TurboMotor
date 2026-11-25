@@ -1,5 +1,5 @@
-// TileCanvas.h — lienzo disperso por baldosas de 256x256 RGBA.
-// Mapeo IDA: PWCanvas + tileado + PWBrushOffscreenSet (buffer por baldosa).
+// TileCanvas.h — lienzo disperso por baldosas de 256x256 RGBA (mapa: PWCanvas + tileado).
+// La escritura avisa a TileSink antes de tocar una baldosa, para undo por región.
 #pragma once
 
 #include <array>
@@ -10,6 +10,7 @@
 
 #include "Brush.h"
 #include "TileSink.h"
+#include "Types.h"
 
 class TileCanvas {
  public:
@@ -27,28 +28,42 @@ class TileCanvas {
   Color get(int x, int y) const;
   void set(int x, int y, Color c);
 
-  // Estampa una punta circular con caída de dureza. Devuelve el rect tocado.
+  // Escritura de cobertura: avisa al sink una vez por baldosa y devuelve el píxel.
+  void notifyTileWillChange(int tx, int ty);
+  uint8_t* pixelPtr(int x, int y);
+
+  // Estampa una punta circular. Devuelve el rect tocado. (Ruta directa y pruebas.)
   RectI stamp(const Brush& b, float x, float y, float pressure, float size);
 
-  // Copia el lienzo sobre un fondo opaco (RGBA recto) para pantalla/export.
+  // Relleno por difusión 4-conexo con tolerancia 0..1. Devuelve píxeles cambiados.
+  size_t floodFill(int x, int y, Color color, float tolerance, Blend mode, float opacity);
+
+  // Recorta o amplía; conserva el contenido desde (0,0).
+  void resize(int w, int h);
+
+  // Copia el lienzo sobre un fondo opaco (RGBA recto) para exportar.
   void compositeInto(uint8_t* dst, Color background) const;
 
   // Copia sólo una región; `dst` mide region.w*region.h*4.
   void compositeRegion(const RectI& region, uint8_t* dst, Color background) const;
 
-  // Igual, pero reescala por muestreo nearest a outW×outH (LOD de zoom-out).
+  // Igual, pero reescala por muestreo nearest a outW×outH.
   void compositeRegionScaled(const RectI& region, int outW, int outH, uint8_t* dst,
                              Color background) const;
 
   void clear();
+  void clearRegion(RectI region);
 
   size_t tileCount() const { return tiles_.size(); }
   const RectI& dirty() const { return dirty_; }
   void resetDirty() { dirty_ = RectI{}; }
+  void markDirty(RectI region) { dirty_ = dirty_.united(region); ++revision_; }
+  uint64_t revision() const { return revision_; }
 
   void setSink(TileSink* sink) { sink_ = sink; }
 
   uint8_t* tilePixels(int tx, int ty, bool create);
+  const uint8_t* tilePixels(int tx, int ty) const;
 
  private:
   using Tile = std::array<uint8_t, kTile * kTile * 4>;
@@ -56,4 +71,5 @@ class TileCanvas {
   int w_, h_;
   RectI dirty_;
   TileSink* sink_ = nullptr;
+  uint64_t revision_ = 1;
 };

@@ -69,8 +69,9 @@ muestras con coalescencia a 120 Hz, tableta por `NSEvent` (presión/tilt/rotaci�
 HUD de métricas, undo por baldosa y reserva escalada para zoom-out. Pendiente del gate: medición de
 latencia p95 en hardware con tableta y prueba de 30 min.
 
-Medición sintética (`make selftest`, 400 muestras a 120 Hz, zoom 0,6): **p95 3,57 ms, 123 evt/s,
-30 baldosas, 7,5 MB**. Cumple el presupuesto de latencia y eventos; falta validar con tableta real.
+Medición sintética (`make selftest`, 400 muestras a 120 Hz, zoom 0,6): **p95 4,7–6,2 ms, 120 evt/s,
+13 baldosas, 3,2 MB**. Cumple el presupuesto de latencia y eventos; falta validar con tableta real.
+El trazo ya pasa por el motor de F1.5 (acumulación por trazo, sin oscurecer en cruces).
 
 **Objetivo**: ventana de producto con captura fiable de ratón y tableta.
 
@@ -86,6 +87,23 @@ Entregables: app que dibuja con tableta y ratón sobre lienzo de 8000² sin bloq
 Aceptación: latencia trazo→píxel p95 ≤ 12 ms; 120 eventos/s sin pérdidas; 0 crashes en 30 min de
 trazo continuo; memoria ≤ 400 MB con 30 baldosas activas.
 Riesgo: drivers de tableta (mitigación: probar Wacom, Huion y XP-Pen; plan B vía `CGEvent`).
+
+---
+
+### F1.5 — Lienzo, herramientas y motor (6 días) — **hecho**
+
+**Objetivo**: que la base de F1 sea una superficie de dibujo real antes de montar el documento.
+
+Alcance: perfil de punta con LUT y cobertura, búfer de trazo con acumulación por máximo y original
+por baldosa, motor con estabilizador/espaciado/remate/jitter/tilt, relleno por difusión con tolerancia,
+formas línea/rectángulo/elipse, cuentagotas y mano, redimensionado, renderizador con tablero y borde,
+barra de herramientas, inspector, navegador, cursores propios, gestos y HiDPI.
+
+Entregables: motor y herramientas con undo por baldosa; detalle y gate en
+[`docs/plan/F1.5-lienzo-herramientas.md`](docs/plan/F1.5-lienzo-herramientas.md).
+
+Aceptación (G1.5): `make check` verde; opacidad 40 % uniforme; relleno y formas con un solo undo;
+p95 ≤ 12 ms y 120 evt/s; render nítido a 2×. **Cumplido**: p95 4,7–6,2 ms, 120 evt/s, 13 baldosas.
 
 ---
 

@@ -39,6 +39,14 @@ void UndoStack::onTileWillChange(int tx, int ty, const uint8_t* oldPixels) {
   pending_.tiles.push_back(std::move(snap));
 }
 
+void UndoStack::discardStroke() {
+  if (!active_) return;
+  active_->setSink(nullptr);
+  active_ = nullptr;
+  captured_.clear();
+  pending_ = Step{};
+}
+
 void UndoStack::endStroke() {
   if (!active_) return;
   active_->setSink(nullptr);

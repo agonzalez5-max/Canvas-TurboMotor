@@ -1,27 +1,89 @@
 #import <Cocoa/Cocoa.h>
 
+typedef NS_ENUM(NSInteger, CanvasTool) {
+  CanvasToolBrush = 0,
+  CanvasToolPencil,
+  CanvasToolEraser,
+  CanvasToolFill,
+  CanvasToolLine,
+  CanvasToolRect,
+  CanvasToolEllipse,
+  CanvasToolPicker,
+  CanvasToolHand,
+};
+
 // Vista de lienzo. Sólo se incluye desde Objective-C++ (.mm).
 @interface CanvasView : NSView
 
+@property(nonatomic, assign) CanvasTool tool;
 @property(nonatomic, assign) CGFloat zoom;
-@property(nonatomic, readonly) BOOL eraserActive;
+@property(nonatomic, assign) CGFloat rotation;
+@property(nonatomic, readonly) int canvasWidth;
+@property(nonatomic, readonly) int canvasHeight;
+
 @property(nonatomic, copy) void (^onStatus)(NSString* text);
 @property(nonatomic, copy) void (^onToolChanged)(void);
+@property(nonatomic, copy) void (^onBrushChanged)(void);
+@property(nonatomic, copy) void (^onViewChanged)(void);
+@property(nonatomic, copy) void (^onColorPicked)(NSColor* color);
 
-- (void)selectBrush;
-- (void)selectEraser;
+// Pincel activo.
+@property(nonatomic, readonly) CGFloat brushRadius;
+@property(nonatomic, readonly) CGFloat brushHardness;
+@property(nonatomic, readonly) CGFloat brushOpacity;
+@property(nonatomic, readonly) CGFloat brushFlow;
+@property(nonatomic, readonly) CGFloat brushSpacing;
+@property(nonatomic, readonly) CGFloat brushSmoothing;
+@property(nonatomic, readonly) CGFloat pressureSize;
+@property(nonatomic, readonly) CGFloat pressureOpacity;
+@property(nonatomic, readonly) CGFloat brushRoundness;
+@property(nonatomic, readonly) CGFloat brushAngle;
+@property(nonatomic, readonly) CGFloat tiltSize;
+@property(nonatomic, readonly) CGFloat taperIn;
+@property(nonatomic, readonly) CGFloat taperOut;
+@property(nonatomic, readonly) NSColor* currentColor;
+@property(nonatomic, readonly) NSString* toolName;
+- (void)setAngleFollowsDirection:(BOOL)value;
+- (BOOL)angleFollowsDirection;
+
 - (void)setColor:(NSColor*)color;
 - (void)setRadius:(CGFloat)radius;
 - (void)setHardness:(CGFloat)hardness;
+- (void)setOpacity:(CGFloat)opacity;
+- (void)setFlow:(CGFloat)flow;
+- (void)setSpacing:(CGFloat)spacing;
+- (void)setSmoothing:(CGFloat)smoothing;
+- (void)setPressureSize:(CGFloat)value;
+- (void)setPressureOpacity:(CGFloat)value;
+- (void)setRoundness:(CGFloat)value;
+- (void)setAngleDegrees:(CGFloat)degrees;
+- (void)setTiltSize:(CGFloat)value;
+- (void)setTaperIn:(CGFloat)value;
+- (void)setTaperOut:(CGFloat)value;
+- (void)setFillTolerance:(CGFloat)value;
+- (CGFloat)fillTolerance;
+
 - (void)undo;
 - (void)redo;
 - (void)clearCanvas;
 - (void)fitToWindow;
+- (void)actualSize;
 - (void)rotateBy:(CGFloat)radians;
+- (void)resetRotation;
+- (void)zoomBy:(CGFloat)factor;
+- (void)newCanvasWithWidth:(int)width height:(int)height;
+- (void)resizeCanvasToWidth:(int)width height:(int)height;
+
+- (void)renderThumbnailInto:(void*)rgba maxWidth:(int)maxW maxHeight:(int)maxH
+                   outWidth:(int*)outW outHeight:(int*)outH;
+- (void)getVisibleCanvasRect:(void*)rect;
+- (void)centerOnCanvasPoint:(NSPoint)point;
+
 - (BOOL)exportPNGTo:(NSURL*)url error:(NSError**)error;
 - (void)selftestStart;
 - (void)selftestPush;
 - (void)selftestEnd;
 - (void)printMetrics;
+- (void)runVisualDemo;
 
 @end

@@ -14,7 +14,8 @@ Este directorio contiene la auditoría del material ya existente, el plan por fa
 | Presupuesto / calendario | hecho — [`PRESUPUESTO.md`](PRESUPUESTO.md) |
 | Decisiones cerradas (ADR) | [`docs/decisiones/`](docs/decisiones) |
 | F0 fundaciones (git, build, corpus, etapa) | hecha |
-| F1 captura y lienzo de 8000² con HUD | **en curso** — compila, pasa pruebas y arranca |
+| F1 captura y lienzo de 8000² con HUD | en curso — pendiente la tableta física |
+| F1.5 lienzo, herramientas y motor | **hecha** — gate G1.5 cumplido (p95 4,7–6,2 ms) |
 
 ## Compilar y ejecutar
 
@@ -28,13 +29,17 @@ make perf            # presupuesto de estampado y undo
 make selftest        # trazo sintético a 120 Hz y métricas del HUD
 ```
 
-Controles: arrastrar dibuja · `B`/`E` pincel/borrador · `[` `]` tamaño · `r` rotar vista ·
-`⌘0` ajustar · `⌘1` tamaño real · `⌥` o espacio + arrastrar mueve · rueda = zoom · `⌘Z`/`⌘⇧Z`
-deshacer/rehacer · `⌘S` exportar PNG.
+Controles: arrastrar dibuja · `B` pincel · `N` lápiz · `E` borrador · `G` relleno · `L` línea ·
+`R` rectángulo · `O` elipse · `I` cuentagotas · `H` mano · `[` `]` tamaño · `,` `.` rotar vista ·
+`⌘0` ajustar · `⌘1` tamaño real · `⌥` o espacio + arrastrar mueve · rueda/pellizco = zoom ·
+`⌘Z`/`⌘⇧Z` deshacer/rehacer · `Esc` cancela la forma en curso · `⌘S` exportar PNG.
 
-Lienzo de 8000×8000 px con baldosas dispersas, HUD de latencia/eventos/memoria y captura de tableta
-(presión, inclinación, rotación). Límites de F1: una capa, sin GPU, sin guardar documento; el undo
-ya es por baldosa y no copia el lienzo completo.
+Motor de trazo con acumulación por trazo (opacidad uniforme, sin oscurecer en cruces), estabilizador,
+presión, remate, jitter, tilt y punta elíptica. Relleno por difusión con tolerancia y borde
+antialias, formas con previsualización, undo por baldosa, render HiDPI con caché y navegador.
+
+Límites actuales: una capa, sin GPU ni guardar documento (F2/F4). La tableta física aún no está
+validada en el gate.
 
 ## Documentos
 

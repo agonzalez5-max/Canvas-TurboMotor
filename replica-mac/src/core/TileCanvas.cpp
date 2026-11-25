@@ -2,65 +2,27 @@
 
 #include <cmath>
 #include <cstring>
+#include <stack>
+
+#include "ColorMath.h"
 
 namespace {
 
-inline float srgbToLinear(float c) {
-  return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+inline uint8_t toByte(float v) { return colormath::toByte(v); }
+
+inline uint8_t* tilePixel(uint8_t* tile, int x, int y) {
+  return tile + ((y % TileCanvas::kTile) * TileCanvas::kTile + (x % TileCanvas::kTile)) * 4;
 }
 
-inline float linearToSrgb(float c) {
-  c = std::max(0.0f, std::min(1.0f, c));
-  return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
+inline const uint8_t* tilePixel(const uint8_t* tile, int x, int y) {
+  return tile + ((y % TileCanvas::kTile) * TileCanvas::kTile + (x % TileCanvas::kTile)) * 4;
 }
 
-inline uint8_t toByte(float v) {
-  return static_cast<uint8_t>(std::max(0.0f, std::min(255.0f, v * 255.0f + 0.5f)));
-}
-
-// Mezcla "over" con modos. src/dst en sRGB recto; composición interna en lineal.
-Color blendOver(Color dst, Color src, float alpha, Blend mode) {
-  float sa = alpha * (src.a / 255.0f);
-  if (sa <= 0.0001f) return dst;
-
-  float sr = srgbToLinear(src.r / 255.0f), sg = srgbToLinear(src.g / 255.0f),
-        sb = srgbToLinear(src.b / 255.0f);
-  float dr = srgbToLinear(dst.r / 255.0f), dg = srgbToLinear(dst.g / 255.0f),
-        db = srgbToLinear(dst.b / 255.0f);
-
-  switch (mode) {
-    case Blend::Multiply:
-      sr *= dr; sg *= dg; sb *= db; break;
-    case Blend::Screen:
-      sr = 1.0f - (1.0f - sr) * (1.0f - dr);
-      sg = 1.0f - (1.0f - sg) * (1.0f - dg);
-      sb = 1.0f - (1.0f - sb) * (1.0f - db);
-      break;
-    case Blend::Grayscale: {
-      float g = 0.2126f * sr + 0.7152f * sg + 0.0722f * sb;
-      sr = sg = sb = g;
-      break;
-    }
-    case Blend::Erase: {
-      float oa = (dst.a / 255.0f) * (1.0f - sa);
-      return Color{dst.r, dst.g, dst.b, toByte(oa)};
-    }
-    case Blend::Normal:
-      break;
-  }
-
-  float da = dst.a / 255.0f;
-  float oa = sa + da * (1.0f - sa);
-  if (oa <= 0.0f) return Color{};
-  float w0 = sa / oa, w1 = da * (1.0f - sa) / oa;
-  return Color{toByte(linearToSrgb(sr * w0 + dr * w1)),
-               toByte(linearToSrgb(sg * w0 + dg * w1)),
-               toByte(linearToSrgb(sb * w0 + db * w1)), toByte(oa)};
-}
+inline Color pixelColor(const uint8_t* p) { return Color{p[0], p[1], p[2], p[3]}; }
 
 }  // namespace
 
-TileCanvas::TileCanvas(int w, int h) : w_(w), h_(h) {}
+TileCanvas::TileCanvas(int w, int h) : w_(std::max(1, w)), h_(std::max(1, h)) {}
 
 TileCanvas::~TileCanvas() = default;
 
@@ -76,29 +38,41 @@ uint8_t* TileCanvas::tilePixels(int tx, int ty, bool create) {
   return p;
 }
 
+const uint8_t* TileCanvas::tilePixels(int tx, int ty) const {
+  auto it = tiles_.find(std::make_pair(tx, ty));
+  return it == tiles_.end() ? nullptr : it->second->data();
+}
+
 Color TileCanvas::get(int x, int y) const {
   if (x < 0 || y < 0 || x >= w_ || y >= h_) return Color{};
-  auto key = std::make_pair(x / kTile, y / kTile);
-  auto it = tiles_.find(key);
-  if (it == tiles_.end()) return Color{};
-  const uint8_t* p = it->second->data() + ((y % kTile) * kTile + (x % kTile)) * 4;
-  return Color{p[0], p[1], p[2], p[3]};
+  const uint8_t* t = tilePixels(x / kTile, y / kTile);
+  if (!t) return Color{};
+  return pixelColor(tilePixel(t, x, y));
+}
+
+void TileCanvas::notifyTileWillChange(int tx, int ty) {
+  if (!sink_ || !sink_->needsTile(tx, ty)) return;
+  sink_->onTileWillChange(tx, ty, tilePixels(tx, ty));
 }
 
 void TileCanvas::set(int x, int y, Color c) {
   if (x < 0 || y < 0 || x >= w_ || y >= h_) return;
-  int tx = x / kTile, ty = y / kTile;
-  if (sink_ && sink_->needsTile(tx, ty)) {
-    auto it = tiles_.find(std::make_pair(tx, ty));
-    sink_->onTileWillChange(tx, ty, it == tiles_.end() ? nullptr : it->second->data());
-  }
-  uint8_t* p = tilePixels(tx, ty, true) + ((y % kTile) * kTile + (x % kTile)) * 4;
+  notifyTileWillChange(x / kTile, y / kTile);
+  markDirty(RectI{x, y, 1, 1});
+  uint8_t* p = pixelPtr(x, y);
   p[0] = c.r; p[1] = c.g; p[2] = c.b; p[3] = c.a;
+}
+
+uint8_t* TileCanvas::pixelPtr(int x, int y) {
+  if (x < 0 || y < 0 || x >= w_ || y >= h_) return nullptr;
+  uint8_t* t = tilePixels(x / kTile, y / kTile, true);
+  return tilePixel(t, x, y);
 }
 
 RectI TileCanvas::stamp(const Brush& b, float x, float y, float pressure, float size) {
   if (size <= 0.0f) return RectI{};
-  float alpha = b.opacity * (1.0f - b.opacityPressure * (1.0f - pressure));
+  float alpha = b.alphaFor(pressure);
+  if (b.mode != Blend::Erase) alpha *= b.flow;
   int x0 = static_cast<int>(std::floor(x - size)) - 1;
   int x1 = static_cast<int>(std::ceil(x + size)) + 1;
   int y0 = static_cast<int>(std::floor(y - size)) - 1;
@@ -111,43 +85,161 @@ RectI TileCanvas::stamp(const Brush& b, float x, float y, float pressure, float 
     for (int px = touched.x; px < touched.right(); ++px) {
       float dx = (px + 0.5f) - x, dy = (py + 0.5f) - y;
       float d = std::sqrt(dx * dx + dy * dy) / size;
-      float a = b.tipAlpha(d) * alpha * b.flow;
+      if (d >= 1.0f) continue;
+      float a = b.tipAlpha(d) * alpha;
       if (a <= 0.0005f) continue;
-      set(px, py, blendOver(get(px, py), b.color, std::min(1.0f, a), b.mode));
+      set(px, py, colormath::blendOver(get(px, py), b.color, std::min(1.0f, a), b.mode));
     }
   }
-  dirty_ = dirty_.united(touched);
+  markDirty(touched);
   return touched;
 }
 
-void TileCanvas::compositeInto(uint8_t* dst, Color bg) const {
-  size_t n = static_cast<size_t>(w_) * h_;
-  for (size_t i = 0; i < n; ++i) {
-    dst[i * 4 + 0] = bg.r; dst[i * 4 + 1] = bg.g;
-    dst[i * 4 + 2] = bg.b; dst[i * 4 + 3] = bg.a;
-  }
-  for (const auto& kv : tiles_) {
-    int tx = kv.first.first, ty = kv.first.second;
-    const uint8_t* src = kv.second->data();
-    for (int ly = 0; ly < kTile; ++ly) {
-      int gy = ty * kTile + ly;
-      if (gy >= h_) break;
-      for (int lx = 0; lx < kTile; ++lx) {
-        int gx = tx * kTile + lx;
-        if (gx >= w_) break;
-        const uint8_t* s = src + (ly * kTile + lx) * 4;
-        if (s[3] == 0) continue;
-        uint8_t* d = dst + (static_cast<size_t>(gy) * w_ + gx) * 4;
-        float sa = s[3] / 255.0f, da = d[3] / 255.0f;
-        float oa = sa + da * (1.0f - sa);
-        if (oa <= 0.0f) continue;
-        d[0] = toByte((s[0] / 255.0f * sa + d[0] / 255.0f * da * (1.0f - sa)) / oa);
-        d[1] = toByte((s[1] / 255.0f * sa + d[1] / 255.0f * da * (1.0f - sa)) / oa);
-        d[2] = toByte((s[2] / 255.0f * sa + d[2] / 255.0f * da * (1.0f - sa)) / oa);
-        d[3] = toByte(oa);
+size_t TileCanvas::floodFill(int x, int y, Color color, float tolerance, Blend blend,
+                             float opacity) {
+  if (x < 0 || y < 0 || x >= w_ || y >= h_) return 0;
+  Color seed = get(x, y);
+  int threshold = static_cast<int>(std::max(0.0f, std::min(1.0f, tolerance)) * 255.0f);
+  std::vector<uint8_t> visited(static_cast<size_t>(w_) * h_, 0);
+  // El núcleo no atraviesa el antialias (alfa < 48); el borde se añade después
+  // con una pasada de 1 px para que no queden halos blancos.
+  auto matches = [&](Color c) {
+    if (c.a < 48) return seed.a < 8 ? c.a < 8 : false;
+    if (seed.a < 8 && threshold <= 0) return false;
+    int d = std::max(std::max(std::abs(c.r - seed.r), std::abs(c.g - seed.g)),
+                     std::abs(c.b - seed.b));
+    return d <= threshold;
+  };
+  auto index = [&](int px, int py) { return static_cast<size_t>(py) * w_ + px; };
+
+  size_t changed = 0;
+  RectI bounds{};
+  std::vector<std::pair<int, int>> stack;
+  stack.emplace_back(x, y);
+  visited[index(x, y)] = 1;
+
+  while (!stack.empty()) {
+    auto [sx, sy] = stack.back();
+    stack.pop_back();
+    if (!matches(get(sx, sy))) continue;
+
+    int left = sx, right = sx;
+    while (left > 0 && !visited[index(left - 1, sy)] && matches(get(left - 1, sy))) --left;
+    while (right + 1 < w_ && !visited[index(right + 1, sy)] && matches(get(right + 1, sy))) ++right;
+
+    int tx = left / kTile, txEnd = right / kTile;
+    for (int t = tx; t <= txEnd; ++t) notifyTileWillChange(t, sy / kTile);
+
+    for (int px = left; px <= right; ++px) {
+      visited[index(px, sy)] = 1;
+      uint8_t* p = pixelPtr(px, sy);
+      Color dst = pixelColor(p);
+      // Sobre un borde semitransparente el relleno se compone por debajo.
+      Color out = dst.a < 250 ? colormath::blendUnder(dst, color, opacity)
+                              : colormath::blendOver(dst, color, opacity, blend);
+      p[0] = out.r; p[1] = out.g; p[2] = out.b; p[3] = out.a;
+      ++changed;
+      bounds = bounds.united(RectI{px, sy, 1, 1});
+
+      for (int ny : {sy - 1, sy + 1}) {
+        if (ny < 0 || ny >= h_) continue;
+        size_t ni = index(px, ny);
+        if (!visited[ni] && matches(get(px, ny))) {
+          visited[ni] = 1;
+          stack.emplace_back(px, ny);
+        }
       }
     }
   }
+
+  // Pasada de borde: completa el antialias contiguo al relleno, por debajo.
+  std::vector<std::pair<int, int>> rim;
+  if (changed) rim.reserve(changed);
+  for (int sy = 0; sy < h_; ++sy) {
+    for (int px = 0; px < w_; ++px) {
+      if (visited[index(px, sy)] != 1) continue;
+      for (int ny = std::max(0, sy - 1); ny <= std::min(h_ - 1, sy + 1); ++ny) {
+        for (int nx = std::max(0, px - 1); nx <= std::min(w_ - 1, px + 1); ++nx) {
+          size_t ni = index(nx, ny);
+          if (visited[ni]) continue;
+          Color c = get(nx, ny);
+          if (c.a == 0 || c.a >= 48) continue;
+          visited[ni] = 2;
+          rim.emplace_back(nx, ny);
+        }
+      }
+    }
+  }
+  for (const auto& [px, sy] : rim) {
+    notifyTileWillChange(px / kTile, sy / kTile);
+    uint8_t* p = pixelPtr(px, sy);
+    Color out = colormath::blendUnder(pixelColor(p), color, opacity);
+    p[0] = out.r; p[1] = out.g; p[2] = out.b; p[3] = out.a;
+    bounds = bounds.united(RectI{px, sy, 1, 1});
+    ++changed;
+  }
+
+  if (changed) markDirty(bounds);
+  return changed;
+}
+
+void TileCanvas::resize(int w, int h) {
+  w = std::max(1, w);
+  h = std::max(1, h);
+  if (w == w_ && h == h_) return;
+
+  TileCanvas next(w, h);
+  int cw = std::min(w_, w), ch = std::min(h_, h);
+  for (int ty = 0; ty < (ch + kTile - 1) / kTile; ++ty) {
+    for (int tx = 0; tx < (cw + kTile - 1) / kTile; ++tx) {
+      const uint8_t* src = tilePixels(tx, ty);
+      if (!src) continue;
+      uint8_t* dstTile = next.tilePixels(tx, ty, true);
+      for (int row = 0; row < kTile; ++row) {
+        int gy = ty * kTile + row;
+        if (gy >= ch) break;
+        size_t bytes = static_cast<size_t>(std::min(kTile, cw - tx * kTile)) * 4;
+        std::memcpy(dstTile + row * kTile * 4, src + row * kTile * 4, bytes);
+      }
+    }
+  }
+  tiles_.swap(next.tiles_);
+  w_ = w;
+  h_ = h;
+  markDirty(bounds());
+}
+
+void TileCanvas::clear() {
+  if (sink_) {
+    for (const auto& entry : tiles_) {
+      if (sink_->needsTile(entry.first.first, entry.first.second))
+        sink_->onTileWillChange(entry.first.first, entry.first.second, entry.second->data());
+    }
+  }
+  tiles_.clear();
+  markDirty(bounds());
+}
+
+void TileCanvas::clearRegion(RectI region) {
+  region = region.intersected(bounds());
+  if (region.empty()) return;
+  for (int ty = region.y / kTile; ty <= (region.bottom() - 1) / kTile; ++ty) {
+    for (int tx = region.x / kTile; tx <= (region.right() - 1) / kTile; ++tx) {
+      uint8_t* tile = tilePixels(tx, ty, false);
+      if (!tile) continue;
+      notifyTileWillChange(tx, ty);
+      RectI local = RectI::fromBounds(tx * kTile, ty * kTile, (tx + 1) * kTile, (ty + 1) * kTile)
+                        .intersected(region);
+      for (int y = local.y; y < local.bottom(); ++y)
+        std::memset(tilePixel(tile, local.x, y), 0, static_cast<size_t>(local.w) * 4);
+    }
+  }
+  markDirty(region);
+}
+
+void TileCanvas::compositeInto(uint8_t* dst, Color bg) const {
+  std::memset(dst, 0, static_cast<size_t>(w_) * h_ * 4);
+  compositeRegion(bounds(), dst, bg);
 }
 
 void TileCanvas::compositeRegion(const RectI& region, uint8_t* dst, Color bg) const {
@@ -156,21 +248,17 @@ void TileCanvas::compositeRegion(const RectI& region, uint8_t* dst, Color bg) co
   size_t n = static_cast<size_t>(r.w) * r.h;
   for (size_t i = 0; i < n; ++i) {
     dst[i * 4 + 0] = bg.r; dst[i * 4 + 1] = bg.g;
-    dst[i * 4 + 2] = bg.b; dst[i * 4 + 3] = bg.a;
+    dst[i * 4 + 2] = bg.b; dst[i * 4 + 3] = 255;
   }
-  // Baldosas que tocan la región.
-  int tx0 = r.x / kTile, tx1 = (r.right() - 1) / kTile;
-  int ty0 = r.y / kTile, ty1 = (r.bottom() - 1) / kTile;
-  for (int ty = ty0; ty <= ty1; ++ty) {
-    for (int tx = tx0; tx <= tx1; ++tx) {
-      auto it = tiles_.find(std::make_pair(tx, ty));
-      if (it == tiles_.end()) continue;
-      const uint8_t* src = it->second->data();
+  for (int ty = r.y / kTile; ty <= (r.bottom() - 1) / kTile; ++ty) {
+    for (int tx = r.x / kTile; tx <= (r.right() - 1) / kTile; ++tx) {
+      const uint8_t* tile = tilePixels(tx, ty);
+      if (!tile) continue;
       RectI local = RectI::fromBounds(tx * kTile, ty * kTile, (tx + 1) * kTile, (ty + 1) * kTile)
                         .intersected(r);
       for (int gy = local.y; gy < local.bottom(); ++gy) {
         for (int gx = local.x; gx < local.right(); ++gx) {
-          const uint8_t* s = src + ((gy % kTile) * kTile + (gx % kTile)) * 4;
+          const uint8_t* s = tilePixel(tile, gx, gy);
           if (s[3] == 0) continue;
           uint8_t* d = dst + (static_cast<size_t>(gy - r.y) * r.w + (gx - r.x)) * 4;
           float sa = s[3] / 255.0f, da = d[3] / 255.0f;
@@ -198,7 +286,7 @@ void TileCanvas::compositeRegionScaled(const RectI& region, int outW, int outH, 
       Color c = get(sx, sy);
       uint8_t* d = dst + (static_cast<size_t>(oy) * outW + ox) * 4;
       if (c.a == 0) {
-        d[0] = bg.r; d[1] = bg.g; d[2] = bg.b; d[3] = bg.a;
+        d[0] = bg.r; d[1] = bg.g; d[2] = bg.b; d[3] = 255;
         continue;
       }
       float sa = c.a / 255.0f;
@@ -208,9 +296,4 @@ void TileCanvas::compositeRegionScaled(const RectI& region, int outW, int outH, 
       d[3] = 255;
     }
   }
-}
-
-void TileCanvas::clear() {
-  tiles_.clear();
-  dirty_ = bounds();
 }
