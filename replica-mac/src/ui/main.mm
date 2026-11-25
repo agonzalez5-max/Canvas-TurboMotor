@@ -296,13 +296,15 @@
                                                           if ([weakAuto.canvas dirty])
                                                             [weakAuto.canvas autosaveNow];
                                                         }];
-  if ([self.canvas restoreFromRecovery]) {
+  // La demo parte de un documento limpio para que la captura sea reproducible.
+  BOOL demo = std::getenv("CSP_DEMO") != nullptr;
+  if (!demo && [self.canvas restoreFromRecovery]) {
     self.status.stringValue = @"sesión anterior recuperada";
     [self reloadLayers];
     [self syncControls];
   }
 
-  if (std::getenv("CSP_DEMO")) {
+  if (demo) {
     [self.canvas runVisualDemo];
     [self reloadLayers];
   }

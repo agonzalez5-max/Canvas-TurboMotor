@@ -507,6 +507,77 @@ static void testCompositeRegionOffset() {
   assert(buf[((size_t)25 * region.w + 25) * 4 + 3] == 255);  // opaco
 }
 
+static void testDocumentRoundTripBattery() {
+  // 100 documentos variados: cada uno debe volver byte a byte tras cargar.
+  const std::string a = "/tmp/crea_bat_a.crea", b = "/tmp/crea_bat_b.crea";
+  uint32_t seed = 0x12345678u;
+  auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return seed >> 8; };
+  std::string error;
+
+  for (int n = 0; n < 100; ++n) {
+    Document doc(24 + static_cast<int>(rnd() % 40), 20 + static_cast<int>(rnd() % 40));
+    int layers = 1 + static_cast<int>(rnd() % 4);
+    for (int i = 1; i < layers; ++i) {
+      std::string name = "Capa " + std::to_string(n) + "/" + std::to_string(i);
+      Layer* layer = doc.addLayer(static_cast<LayerKind>(rnd() % 2), name);
+      assert(layer);
+    }
+    for (int i = 0; i < layers; ++i) {
+      Layer& layer = doc.layer(i);
+      layer.props().visible = rnd() % 5 != 0;
+      layer.props().locked = rnd() % 4 == 0;
+      layer.props().opacity = static_cast<float>(rnd() % 101) / 100.0f;
+      layer.props().blend = static_cast<Blend>(rnd() % 5);
+      int marks = static_cast<int>(rnd() % 30);
+      for (int m = 0; m < marks; ++m) {
+        Color c{static_cast<uint8_t>(rnd()), static_cast<uint8_t>(rnd()),
+                static_cast<uint8_t>(rnd()), static_cast<uint8_t>(rnd())};
+        layer.pixels().set(static_cast<int>(rnd() % doc.width()),
+                           static_cast<int>(rnd() % doc.height()), c);
+      }
+      if (rnd() % 3 == 0) {
+        layer.ensureMask();
+        for (int m = 0; m < 8; ++m)
+          layer.mask()->set(static_cast<int>(rnd() % doc.width()),
+                            static_cast<int>(rnd() % doc.height()),
+                            Color{0, 0, 0, static_cast<uint8_t>(rnd() % 256)});
+      }
+    }
+
+    assert(saveDocument(doc, a, {}, &error));
+    auto loaded = loadDocument(a, &error);
+    if (!loaded) std::printf("batería %d: %s\n", n, error.c_str());
+    assert(loaded && loaded->layerCount() == doc.layerCount());
+    assert(loaded->width() == doc.width() && loaded->height() == doc.height());
+    assert(saveDocument(*loaded, b, {}, &error));
+    assert(readFile(a) == readFile(b));
+    std::remove(a.c_str());
+    std::remove(b.c_str());
+  }
+}
+
+static void testLargeCompositeDeterministic() {
+  // 8 capas a 4000²: dos composiciones seguidas deben coincidir.
+  Document doc(4000, 4000);
+  for (int i = 0; i < 8; ++i) {
+    Layer* layer = i == 0 ? doc.active() : doc.addLayer(LayerKind::Raster, "Capa");
+    for (int y = i * 7; y < 4000; y += 97)
+      for (int x = i * 11; x < 4000; x += 89)
+        layer->pixels().set(x, y, Color{(uint8_t)(24 * i + 20), 90, 170, 90});
+    layer->props().opacity = 0.2f + 0.09f * i;
+    layer->props().blend = static_cast<Blend>(i % 5);
+  }
+
+  RectI r{100, 100, 1024, 1024};
+  std::vector<uint8_t> a((size_t)r.w * r.h * 4), b((size_t)r.w * r.h * 4);
+  doc.composite(r, a.data(), r.w, Color{0, 0, 0, 0});
+  doc.composite(r, b.data(), r.w, Color{0, 0, 0, 0});
+  assert(a == b);
+  int maxA = 0;
+  for (size_t i = 3; i < a.size(); i += 4) maxA = std::max(maxA, (int)a[i]);
+  assert(maxA > 20);
+}
+
 static void testDocumentRoundTrip() {
   const std::string a = "/tmp/crea_a.crea", b = "/tmp/crea_b.crea";
   Document doc(600, 400);
@@ -577,6 +648,8 @@ int main() {
   testEightLayersDeterministic();
   testHistoryCoalesce();
   testCompositeRegionOffset();
+  testDocumentRoundTripBattery();
+  testLargeCompositeDeterministic();
   testDocumentRoundTrip();
   std::puts("core_test: OK");
   return 0;

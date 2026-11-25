@@ -34,12 +34,13 @@ Fuera: grupos anidados funcionales, ajustes con máscara de recorte, texto y `.c
 
 ## Gate G2
 
-- 8 capas sin artefactos de mezcla; composición determinista. **Parcial**: prueba de 8 capas y
-  modos con propiedades conocidas (`testBlendModes`, `testEightLayersDeterministic`); falta la
-  comprobación a 4000² y el oráculo externo.
+- 8 capas sin artefactos de mezcla; composición determinista. **Cumple** (determinismo):
+  `testLargeCompositeDeterministic` compone dos veces una región de 1024² de un documento de 4000²
+  con 8 capas y compara byte a byte; modos con propiedades conocidas en `testBlendModes`. Falta el
+  oráculo externo de CELSYS, que se hará al importar `.clip`.
 - Undo de trazo de 1 M px ≤ 50 ms y ≤ 24 MB. **Cumple**: 15,5 ms y 6,2 MB (`make perf`).
-- Round-trip `.crea` byte a byte. **Cumple** para el caso de prueba, con CRC y detección de
-  corrupción; falta la batería de 100 archivos.
+- Round-trip `.crea` byte a byte. **Cumple**: batería de 100 documentos variados
+  (`testDocumentRoundTripBattery`) además del caso con máscara y mezcla; CRC y corrupción detectada.
 - Recuperación tras `kill -9` con pérdida ≤ 30 s. **Cumple**: autoguardado de 30 s y restauración
   verificada reiniciando tras matar el proceso.
 - Ninguna operación deja el documento inválido. **Cumple**: `fixActive`, borrado del último comando
@@ -54,5 +55,9 @@ Fuera: grupos anidados funcionales, ajustes con máscara de recorte, texto y `.c
   recompone la activa. Con una sola capa visible opaca en modo normal se evita la pila entera:
   p95 4,8 ms y 120 evt/s. Con dos y tres capas, p95 ≈ 8,6 ms y ≈ 100 evt/s (los blits de las
   particiones cuestan más; GPU queda para F4).
-- Gate de undo medido con `make perf`: 1 M px, 25 baldosas, 6,2 MB, undo en 15,5 ms (límite 50 ms).
+- Gate de undo medido con `make perf`: 1 M px, 25 baldosas, 6,2 MB, undo en 15,5–16,7 ms (límite
+  50 ms).
+- Composición a resolución nativa con 8 capas: 663 ms para 4000² completo (16 M px). A zoom de
+  ajuste el render muestrea a resolución de pantalla y baja a decenas de ms; el compuesto a
+  resolución nativa en tiempo real queda para la GPU (F4).
 - `CSP_DUMPBUF=1` vuelca el render de pantalla para revisión visual.

@@ -250,6 +250,10 @@ static NSColor* colorFromColor(Color c) {
   if (kind == 'p') _pixelLayers.push_back(layer);
   _redoHistory.clear();
   _redoPixelLayers.clear();
+  while (_history.size() > 300) {
+    if (_history.front() == 'p' && !_pixelLayers.empty()) _pixelLayers.erase(_pixelLayers.begin());
+    _history.erase(_history.begin());
+  }
 }
 
 - (NSString*)layerNameAtIndex:(int)index {
@@ -785,6 +789,11 @@ static NSColor* colorFromColor(Color c) {
   _undo->beginStroke(demoLayer->pixels());
   _engine->begin(demoLayer->pixels(), outline, 42);
   traceShape(*_engine, ShapeKind::Ellipse, cx + 120, cy - 250, cx + 470, cy + 40, 1.0f);
+  _engine->end(demoLayer->pixels());
+  if (_undo->endStroke()) [self pushHistory:'p' layer:demoLayer];
+
+  _undo->beginStroke(demoLayer->pixels());
+  _engine->begin(demoLayer->pixels(), outline, 44);
   traceShape(*_engine, ShapeKind::Rectangle, cx - 450, cy - 280, cx - 120, cy - 120, 1.0f);
   _engine->end(demoLayer->pixels());
   if (_undo->endStroke()) [self pushHistory:'p' layer:demoLayer];
