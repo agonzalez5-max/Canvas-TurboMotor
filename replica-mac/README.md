@@ -25,6 +25,7 @@ make                 # → build/ReplicaCSP.app (arm64, firma ad-hoc)
 make run             # abre la app
 make check           # pruebas del núcleo + smoke de arranque
 make perf            # presupuesto de estampado y undo
+make selftest        # trazo sintético a 120 Hz y métricas del HUD
 ```
 
 Controles: arrastrar dibuja · `B`/`E` pincel/borrador · `[` `]` tamaño · `r` rotar vista ·

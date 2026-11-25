@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <cstdio>
 #include <memory>
 #include <vector>
 
@@ -48,6 +49,7 @@ static void rotatePoint(float& x, float& y, float angle) {
   NSTimer* _timer;
   NSTrackingArea* _tracking;
   Stats _stats;
+  int _tickCount;
 }
 
 - (NSPoint)canvasFromView:(NSPoint)viewPoint;
@@ -212,6 +214,44 @@ static void rotatePoint(float& x, float& y, float angle) {
                              userInfo:@{NSLocalizedDescriptionKey: @"No se pudo escribir el PNG"}];
   }
   return ok;
+}
+
+#pragma mark - Autoprueba
+
+- (void)selftestStart {
+  _cam = NSMakePoint(kCanvasW / 2.0, kCanvasH / 2.0);
+  _zoom = 0.6;
+  [self.window makeFirstResponder:self];
+  _strokeActive = YES;
+  _undo->beginStroke(*_canvas);
+  _lastPoint = NSMakePoint(4000, 4000);
+  StrokeSample first;
+  first.x = 4000; first.y = 4000; first.pressure = 0.9f;
+  first.timeNs = Stats::nowNs();
+  _canvas->stamp(_brush, first.x, first.y, first.pressure, _brush.radius);
+}
+
+- (void)selftestPush {
+  static float t = 0;
+  t += 0.035f;
+  StrokeSample s;
+  s.x = 4000.0f + std::sin(t * 1.7f) * 300.0f;
+  s.y = 4000.0f + t * 180.0f;
+  s.pressure = 0.35f + 0.55f * (0.5f + 0.5f * std::sin(t * 0.7f));
+  s.timeNs = Stats::nowNs() - 1'500'000;  // latencia simulada de 1,5 ms
+  _queue->push(s);
+}
+
+- (void)selftestEnd {
+  [self drainSamples];
+  _strokeActive = NO;
+  _undo->endStroke();
+}
+
+- (void)printMetrics {
+  double mb = (double)_canvas->tileCount() * 0.25;
+  std::printf("selftest: { \"p95_ms\": %.2f, \"eventos_s\": %.0f, \"baldosas\": %zu, \"mb\": %.1f }\n",
+              _stats.p95FrameMs(), _stats.eventsPerSecond(), _canvas->tileCount(), mb);
 }
 
 #pragma mark - Transformación
@@ -449,7 +489,7 @@ static void rotatePoint(float& x, float& y, float angle) {
 - (void)tick:(NSTimer*)timer {
   (void)timer;
   if (_queue->pending() > 0) [self drainSamples];
-  [self notify];
+  if (++_tickCount % 6 == 0) [self notify];
 }
 
 - (void)drainSamples {

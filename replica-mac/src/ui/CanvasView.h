@@ -19,5 +19,9 @@
 - (void)fitToWindow;
 - (void)rotateBy:(CGFloat)radians;
 - (BOOL)exportPNGTo:(NSURL*)url error:(NSError**)error;
+- (void)selftestStart;
+- (void)selftestPush;
+- (void)selftestEnd;
+- (void)printMetrics;
 
 @end

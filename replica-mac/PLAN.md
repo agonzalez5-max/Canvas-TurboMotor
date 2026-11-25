@@ -69,6 +69,9 @@ muestras con coalescencia a 120 Hz, tableta por `NSEvent` (presión/tilt/rotaci�
 HUD de métricas, undo por baldosa y reserva escalada para zoom-out. Pendiente del gate: medición de
 latencia p95 en hardware con tableta y prueba de 30 min.
 
+Medición sintética (`make selftest`, 400 muestras a 120 Hz, zoom 0,6): **p95 3,57 ms, 123 evt/s,
+30 baldosas, 7,5 MB**. Cumple el presupuesto de latencia y eventos; falta validar con tableta real.
+
 **Objetivo**: ventana de producto con captura fiable de ratón y tableta.
 
 Tareas

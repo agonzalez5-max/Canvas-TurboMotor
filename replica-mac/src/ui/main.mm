@@ -2,6 +2,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #include <cmath>
+#include <cstdlib>
 
 #import "CanvasView.h"
 
@@ -85,6 +86,29 @@
   [self.window makeFirstResponder:self.canvas];
   [self.canvas fitToWindow];
   [self updateToolButtons];
+
+  if (std::getenv("CSP_SELFTEST")) {
+    [self.canvas selftestStart];
+    __block int sent = 0;
+    NSTimer* t = [NSTimer timerWithTimeInterval:1.0 / 120.0
+                                       repeats:YES
+                                         block:^(NSTimer* timer) {
+                                           if (sent++ >= 400) {
+                                             [timer invalidate];
+                                             [self.canvas selftestEnd];
+                                             [self.canvas printMetrics];
+                                             dispatch_after(
+                                                 dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC),
+                                                 dispatch_get_main_queue(), ^{
+                                                   [NSApp terminate:nil];
+                                                 });
+                                             return;
+                                           }
+                                           [self.canvas selftestPush];
+                                         }];
+    t.tolerance = 0.001;
+    [[NSRunLoop mainRunLoop] addTimer:t forMode:NSRunLoopCommonModes];
+  }
 }
 
 - (NSTextField*)label:(NSString*)text {
