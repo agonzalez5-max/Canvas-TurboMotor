@@ -39,6 +39,8 @@ void UndoStack::onTileWillChange(int tx, int ty, const uint8_t* oldPixels) {
   pending_.tiles.push_back(std::move(snap));
 }
 
+void UndoStack::clearRedo() { redo_.clear(); }
+
 void UndoStack::discardStroke() {
   if (!active_) return;
   active_->setSink(nullptr);
@@ -47,13 +49,15 @@ void UndoStack::discardStroke() {
   pending_ = Step{};
 }
 
-void UndoStack::endStroke() {
-  if (!active_) return;
+bool UndoStack::endStroke() {
+  if (!active_) return false;
   active_->setSink(nullptr);
   active_ = nullptr;
   captured_.clear();
-  if (!pending_.tiles.empty()) push(std::move(pending_));
+  bool pushed = !pending_.tiles.empty();
+  if (pushed) push(std::move(pending_));
   pending_ = Step{};
+  return pushed;
 }
 
 void UndoStack::captureRegion(const TileCanvas& canvas, RectI region, Step& step) {

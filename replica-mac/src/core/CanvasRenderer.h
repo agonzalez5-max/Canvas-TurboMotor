@@ -7,6 +7,9 @@
 #include "TileCanvas.h"
 #include "Types.h"
 
+class Document;
+#include "Types.h"
+
 struct RenderOptions {
   Color paper{255, 255, 255, 255};
   Color checkerLight{255, 255, 255, 255};
@@ -22,6 +25,15 @@ struct RenderOptions {
 void renderCanvasRegion(const TileCanvas& canvas, RectI region, int outW, int outH, uint8_t* dst,
                         const RenderOptions& options);
 
+
 // Miniatura que cabe en maxW×maxH; devuelve el tamaño real usado en `outW`/`outH`.
 void renderThumbnail(const TileCanvas& canvas, int maxW, int maxH, uint8_t* dst,
                      const RenderOptions& options, int* outW, int* outH);
+
+// Miniatura del documento compuesto (compone por muestra, sin búfer completo).
+void renderDocumentThumbnail(const Document& doc, int maxW, int maxH, uint8_t* dst,
+                             const RenderOptions& options, int* outW, int* outH);
+
+// Compone la región del documento directamente a resolución de salida.
+void renderDocumentRegion(const Document& doc, RectI region, int outW, int outH, uint8_t* dst,
+                          const RenderOptions& options);

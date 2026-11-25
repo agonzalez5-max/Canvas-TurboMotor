@@ -55,6 +55,7 @@ class TileCanvas {
   void clearRegion(RectI region);
 
   size_t tileCount() const { return tiles_.size(); }
+  std::vector<std::pair<int, int>> tileKeys() const;
   const RectI& dirty() const { return dirty_; }
   void resetDirty() { dirty_ = RectI{}; }
   void markDirty(RectI region) { dirty_ = dirty_.united(region); ++revision_; }

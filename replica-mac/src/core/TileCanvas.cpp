@@ -38,6 +38,13 @@ uint8_t* TileCanvas::tilePixels(int tx, int ty, bool create) {
   return p;
 }
 
+std::vector<std::pair<int, int>> TileCanvas::tileKeys() const {
+  std::vector<std::pair<int, int>> keys;
+  keys.reserve(tiles_.size());
+  for (const auto& entry : tiles_) keys.push_back(entry.first);
+  return keys;
+}
+
 const uint8_t* TileCanvas::tilePixels(int tx, int ty) const {
   auto it = tiles_.find(std::make_pair(tx, ty));
   return it == tiles_.end() ? nullptr : it->second->data();

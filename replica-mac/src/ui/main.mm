@@ -134,6 +134,7 @@
 @property(nonatomic, strong) NSMutableDictionary<NSNumber*, NSSlider*>* sliders;
 @property(nonatomic, strong) NSMutableDictionary<NSNumber*, NSTextField*>* values;
 @property(nonatomic, strong) NSButton* followButton;
+@property(nonatomic, strong) NSStackView* layerList;
 @end
 
 @implementation AppDelegate
@@ -286,7 +287,10 @@
   [self syncToolButtons];
   [self syncControls];
 
-  if (std::getenv("CSP_DEMO")) [self.canvas runVisualDemo];
+  if (std::getenv("CSP_DEMO")) {
+    [self.canvas runVisualDemo];
+    [self reloadLayers];
+  }
 
   if (const char* snapshot = std::getenv("CSP_SNAPSHOT")) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 900 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
@@ -517,6 +521,15 @@
   [sep2.heightAnchor constraintEqualToConstant:1].active = YES;
   [sep2.widthAnchor constraintEqualToConstant:228].active = YES;
   [stack addArrangedSubview:sep2];
+  [stack addArrangedSubview:[self label:@"CAPAS" size:10 mono:YES]];
+  [stack addArrangedSubview:[self buildLayerPanel]];
+
+  NSBox* sep3 = [NSBox new];
+  sep3.title = @"";
+  sep3.translatesAutoresizingMaskIntoConstraints = NO;
+  [sep3.heightAnchor constraintEqualToConstant:1].active = YES;
+  [sep3.widthAnchor constraintEqualToConstant:228].active = YES;
+  [stack addArrangedSubview:sep3];
   [stack addArrangedSubview:[self label:@"NAVEGADOR" size:10 mono:YES]];
   self.navigator = [[NavigatorView alloc] initWithFrame:NSMakeRect(0, 0, 240, 170)];
   self.navigator.canvas = self.canvas;
@@ -526,6 +539,129 @@
 
   return container;
 }
+
+#pragma mark - Capas
+
+- (NSView*)buildLayerPanel {
+  NSStackView* panel = [[NSStackView alloc] init];
+  panel.orientation = NSUserInterfaceLayoutOrientationVertical;
+  panel.alignment = NSLayoutAttributeLeading;
+  panel.spacing = 4;
+
+  NSStackView* actions = [[NSStackView alloc] init];
+  actions.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+  actions.spacing = 4;
+  [actions addArrangedSubview:[self textButton:@"+" action:@selector(addLayer:)]];
+  [actions addArrangedSubview:[self textButton:@"⧉" action:@selector(duplicateLayer:)]];
+  [actions addArrangedSubview:[self textButton:@"−" action:@selector(deleteLayer:)]];
+  [actions addArrangedSubview:[self textButton:@"↑" action:@selector(raiseLayer:)]];
+  [actions addArrangedSubview:[self textButton:@"↓" action:@selector(lowerLayer:)]];
+  [panel addArrangedSubview:actions];
+
+  NSScrollView* scroll = [[NSScrollView alloc] init];
+  scroll.hasVerticalScroller = YES;
+  scroll.drawsBackground = NO;
+  scroll.translatesAutoresizingMaskIntoConstraints = NO;
+  [scroll.heightAnchor constraintEqualToConstant:150].active = YES;
+  [scroll.widthAnchor constraintEqualToConstant:228].active = YES;
+
+  NSView* doc = [[FlippedView alloc] initWithFrame:NSMakeRect(0, 0, 228, 150)];
+  self.layerList = [[NSStackView alloc] init];
+  self.layerList.orientation = NSUserInterfaceLayoutOrientationVertical;
+  self.layerList.alignment = NSLayoutAttributeLeading;
+  self.layerList.spacing = 2;
+  self.layerList.edgeInsets = NSEdgeInsetsMake(2, 2, 2, 2);
+  self.layerList.translatesAutoresizingMaskIntoConstraints = NO;
+  [doc addSubview:self.layerList];
+  [NSLayoutConstraint activateConstraints:@[
+    [self.layerList.topAnchor constraintEqualToAnchor:doc.topAnchor],
+    [self.layerList.leadingAnchor constraintEqualToAnchor:doc.leadingAnchor],
+    [self.layerList.widthAnchor constraintEqualToConstant:222],
+  ]];
+  scroll.documentView = doc;
+  [panel addArrangedSubview:scroll];
+  [self reloadLayers];
+  return panel;
+}
+
+- (void)reloadLayers {
+  if (!self.layerList) return;
+  for (NSView* view in [self.layerList.arrangedSubviews copy]) {
+    [self.layerList removeArrangedSubview:view];
+    [view removeFromSuperview];
+  }
+  int count = [self.canvas layerCount];
+  int active = [self.canvas activeLayerIndex];
+  for (int i = count - 1; i >= 0; --i) {
+    NSStackView* row = [[NSStackView alloc] init];
+    row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    row.spacing = 4;
+    row.wantsLayer = YES;
+    row.layer.cornerRadius = 4;
+    row.layer.backgroundColor = (i == active ? [NSColor colorWithWhite:0.30 alpha:1.0]
+                                             : [NSColor clearColor]).CGColor;
+    row.edgeInsets = NSEdgeInsetsMake(2, 4, 2, 4);
+
+    NSButton* eye = [NSButton checkboxWithTitle:@"" target:self action:@selector(layerVisibility:)];
+    eye.tag = i;
+    eye.state = [self.canvas layerVisibleAtIndex:i] ? NSControlStateValueOn : NSControlStateValueOff;
+    [eye.widthAnchor constraintEqualToConstant:16].active = YES;
+    [row addArrangedSubview:eye];
+
+    NSTextField* name = [NSTextField textFieldWithString:[self.canvas layerNameAtIndex:i]];
+    name.tag = i;
+    name.bordered = NO;
+    name.drawsBackground = NO;
+    name.font = [NSFont systemFontOfSize:11];
+    name.target = self;
+    name.action = @selector(layerName:);
+    [name.widthAnchor constraintEqualToConstant:96].active = YES;
+    [row addArrangedSubview:name];
+
+    NSSlider* opacity = [NSSlider sliderWithValue:[self.canvas layerOpacityAtIndex:i]
+                                         minValue:0.05
+                                         maxValue:1.0
+                                           target:self
+                                           action:@selector(layerOpacity:)];
+    opacity.tag = i;
+    opacity.controlSize = NSControlSizeMini;
+    [opacity.widthAnchor constraintEqualToConstant:70].active = YES;
+    [row addArrangedSubview:opacity];
+
+    NSButton* pick = [NSButton buttonWithTitle:@"" target:self action:@selector(selectLayer:)];
+    pick.tag = i;
+    pick.bordered = NO;
+    [row addArrangedSubview:pick];
+    [row.widthAnchor constraintEqualToConstant:214].active = YES;
+
+    [self.layerList addArrangedSubview:row];
+  }
+}
+
+- (void)layerVisibility:(NSButton*)sender {
+  [self.canvas setLayerVisible:sender.state == NSControlStateValueOn atIndex:(int)sender.tag];
+  [self reloadLayers];
+}
+
+- (void)layerName:(NSTextField*)sender {
+  [self.canvas renameLayerAtIndex:(int)sender.tag to:sender.stringValue];
+  [self reloadLayers];
+}
+
+- (void)layerOpacity:(NSSlider*)sender {
+  [self.canvas setLayerOpacity:sender.doubleValue atIndex:(int)sender.tag];
+}
+
+- (void)selectLayer:(NSButton*)sender {
+  [self.canvas selectLayer:(int)sender.tag];
+  [self reloadLayers];
+}
+
+- (void)addLayer:(id)sender { (void)sender; [self.canvas addLayer]; [self reloadLayers]; }
+- (void)duplicateLayer:(id)sender { (void)sender; [self.canvas duplicateActiveLayer]; [self reloadLayers]; }
+- (void)deleteLayer:(id)sender { (void)sender; [self.canvas deleteActiveLayer]; [self reloadLayers]; }
+- (void)raiseLayer:(id)sender { (void)sender; [self.canvas moveActiveLayerBy:1]; [self reloadLayers]; }
+- (void)lowerLayer:(id)sender { (void)sender; [self.canvas moveActiveLayerBy:-1]; [self reloadLayers]; }
 
 #pragma mark - Menú
 
@@ -545,7 +681,11 @@
   NSMenu* fileMenu = [NSMenu new];
   [fileMenu addItemWithTitle:@"Nuevo lienzo…" action:@selector(newCanvas:) keyEquivalent:@"n"];
   fileMenu.itemArray.lastObject.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
-  [fileMenu addItemWithTitle:@"Exportar PNG…" action:@selector(exportPNG:) keyEquivalent:@"s"];
+  [fileMenu addItem:[NSMenuItem separatorItem]];
+  [fileMenu addItemWithTitle:@"Abrir .crea…" action:@selector(openDocument:) keyEquivalent:@"o"];
+  [fileMenu addItemWithTitle:@"Guardar .crea…" action:@selector(saveDocument:) keyEquivalent:@"s"];
+  [fileMenu addItemWithTitle:@"Exportar PNG…" action:@selector(exportPNG:) keyEquivalent:@"e"];
+  fileMenu.itemArray.lastObject.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
   fileItem.submenu = fileMenu;
 
   NSMenuItem* editItem = [NSMenuItem new];
@@ -557,6 +697,21 @@
   [editMenu addItem:[NSMenuItem separatorItem]];
   [editMenu addItemWithTitle:@"Limpiar lienzo" action:@selector(clearCanvas:) keyEquivalent:@""];
   editItem.submenu = editMenu;
+
+  NSMenuItem* layerItem = [NSMenuItem new];
+  [main addItem:layerItem];
+  NSMenu* layerMenu = [NSMenu new];
+  [layerMenu addItemWithTitle:@"Nueva capa" action:@selector(addLayer:) keyEquivalent:@"N"];
+  layerMenu.itemArray.lastObject.keyEquivalentModifierMask =
+      NSEventModifierFlagCommand | NSEventModifierFlagShift;
+  [layerMenu addItemWithTitle:@"Duplicar capa" action:@selector(duplicateLayer:) keyEquivalent:@"D"];
+  layerMenu.itemArray.lastObject.keyEquivalentModifierMask =
+      NSEventModifierFlagCommand | NSEventModifierFlagShift;
+  [layerMenu addItemWithTitle:@"Borrar capa" action:@selector(deleteLayer:) keyEquivalent:@""];
+  [layerMenu addItem:[NSMenuItem separatorItem]];
+  [layerMenu addItemWithTitle:@"Subir capa" action:@selector(raiseLayer:) keyEquivalent:@""];
+  [layerMenu addItemWithTitle:@"Bajar capa" action:@selector(lowerLayer:) keyEquivalent:@""];
+  layerItem.submenu = layerMenu;
 
   NSMenuItem* viewItem = [NSMenuItem new];
   [main addItem:viewItem];
@@ -704,6 +859,7 @@
                   if (response != NSModalResponseOK) return;
                   [self.canvas newCanvasWithWidth:std::max(16, w.intValue)
                                            height:std::max(16, h.intValue)];
+                  [self reloadLayers];
                   [self syncControls];
                 }];
 }
@@ -711,6 +867,43 @@
 - (void)resizeCanvas:(id)sender {
   (void)sender;
   [self askCanvasSize:NO];
+}
+
+- (void)openDocument:(id)sender {
+  (void)sender;
+  NSOpenPanel* panel = [NSOpenPanel openPanel];
+  panel.allowedContentTypes = @[];
+  panel.allowsOtherFileTypes = YES;
+  [panel beginSheetModalForWindow:self.window
+                completionHandler:^(NSModalResponse response) {
+                  if (response != NSModalResponseOK || !panel.URL) return;
+                  NSError* error = nil;
+                  if (![self.canvas loadFromURL:panel.URL error:&error]) {
+                    NSAlert* alert = [NSAlert alertWithError:error];
+                    [alert beginSheetModalForWindow:self.window completionHandler:nil];
+                    return;
+                  }
+                  [self.window setTitle:panel.URL.lastPathComponent];
+                  [self reloadLayers];
+                  [self syncControls];
+                }];
+}
+
+- (void)saveDocument:(id)sender {
+  (void)sender;
+  NSSavePanel* panel = [NSSavePanel savePanel];
+  panel.allowedContentTypes = @[];
+  panel.allowsOtherFileTypes = YES;
+  panel.nameFieldStringValue = @"dibujo.crea";
+  [panel beginSheetModalForWindow:self.window
+                completionHandler:^(NSModalResponse response) {
+                  if (response != NSModalResponseOK || !panel.URL) return;
+                  NSError* error = nil;
+                  if (![self.canvas saveToURL:panel.URL error:&error]) {
+                    NSAlert* alert = [NSAlert alertWithError:error];
+                    [alert beginSheetModalForWindow:self.window completionHandler:nil];
+                  }
+                }];
 }
 
 - (void)exportPNG:(id)sender {

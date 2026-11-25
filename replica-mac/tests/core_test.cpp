@@ -1,11 +1,16 @@
 // core_test.cpp — pruebas del núcleo sin UI.
 #include <cassert>
 #include <cmath>
+#include <fstream>
+#include <iterator>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
 
 #include "core/CanvasRenderer.h"
+#include "core/Document.h"
+#include "core/DocumentHistory.h"
+#include "core/DocumentIO.h"
 #include "core/Shapes.h"
 #include "core/StrokeBuffer.h"
 #include "core/StrokeEngine.h"
@@ -295,6 +300,180 @@ static void testFillUnderEdge() {
   assert(canvas.get(8, 8).a == 0);
 }
 
+// Rellena toda la capa con un color.
+static void fillLayer(Layer& layer, Color c) {
+  for (int y = 0; y < layer.height(); ++y)
+    for (int x = 0; x < layer.width(); ++x) layer.pixels().set(x, y, c);
+}
+
+static Color composedAt(Document& doc, int x, int y) {
+  uint8_t buf[4];
+  doc.composite(RectI{x, y, 1, 1}, buf, 1, Color{255, 255, 255, 255});
+  return Color{buf[0], buf[1], buf[2], buf[3]};
+}
+
+static void testDocumentOrder() {
+  Document doc(32, 16);
+  assert(doc.layerCount() == 1);
+  fillLayer(doc.layer(0), Color{200, 40, 40, 255});
+
+  Layer* top = doc.addLayer(LayerKind::Raster, "Encima");
+  assert(top && doc.layerCount() == 2);
+  fillLayer(*top, Color{20, 40, 200, 255});
+
+  Color c = composedAt(doc, 4, 4);
+  assert(c.r < 40 && c.b > 180);
+
+  top->props().opacity = 0.5f;
+  c = composedAt(doc, 4, 4);
+  assert(c.r > 80 && c.b > 100);   // mezcla al 50 %
+
+  top->props().visible = false;
+  assert(composedAt(doc, 4, 4).r > 180);
+
+  top->props().visible = true;
+  top->props().opacity = 1.0f;
+  top->props().blend = Blend::Multiply;
+  fillLayer(*top, Color{128, 128, 128, 255});
+  c = composedAt(doc, 4, 4);
+  assert(c.r < 140 && c.r > 60);
+}
+
+static void testLayerMask() {
+  Document doc(16, 16);
+  fillLayer(doc.layer(0), Color{0, 0, 0, 255});
+  doc.layer(0).ensureMask();
+  for (int y = 0; y < 16; ++y) {
+    for (int x = 0; x < 8; ++x) doc.layer(0).mask()->set(x, y, Color{0, 0, 0, 255});
+    for (int x = 8; x < 16; ++x) doc.layer(0).mask()->set(x, y, Color{0, 0, 0, 0});
+  }
+
+  assert(composedAt(doc, 2, 2).r < 20);     // máscara visible
+  assert(composedAt(doc, 12, 2).r == 255);  // máscara oculta
+}
+
+static void testDocumentHistory() {
+  Document doc(24, 24);
+  DocumentHistory history;
+  fillLayer(doc.layer(0), Color{10, 10, 10, 255});
+
+  auto red = std::make_unique<Layer>(24, 24, "Roja");
+  fillLayer(*red, Color{220, 20, 20, 255});
+  Layer* added = history.insertLayer(doc, 1, std::move(red));
+  assert(added && doc.layerCount() == 2);
+  assert(history.undo(doc) && doc.layerCount() == 1);
+  assert(history.redo(doc) && doc.layerCount() == 2);
+
+  assert(history.moveLayer(doc, 1, 0));
+  assert(doc.activeIndex() == 0);
+  assert(history.undo(doc));
+  assert(doc.activeIndex() == 1);
+
+  LayerProps props = doc.layer(1).props();
+  props.opacity = 0.25f;
+  assert(history.setProps(doc, 1, props));
+  assert(doc.layer(1).props().opacity == 0.25f);
+  assert(history.undo(doc));
+  assert(doc.layer(1).props().opacity == 1.0f);
+
+  assert(history.toggleMask(doc, 1, true));
+  assert(doc.layer(1).hasMask());
+  assert(history.undo(doc));
+  assert(!doc.layer(1).hasMask());
+
+  auto removed = history.removeLayer(doc, 1);
+  assert(removed && doc.layerCount() == 1);
+  assert(history.undo(doc) && doc.layerCount() == 2);
+
+  doc.takeLayer(1);
+  doc.takeLayer(0);
+  assert(doc.layerCount() == 1);   // nunca queda vacío
+  assert(doc.active() != nullptr);
+}
+
+static void testDuplicateLayer() {
+  Document doc(8, 8);
+  fillLayer(doc.layer(0), Color{90, 90, 90, 255});
+  auto copy = doc.duplicateLayer(0);
+  assert(copy && copy->pixels().get(3, 3).r == 90);
+  assert(copy->pixels().get(3, 3).a == 255);
+}
+
+static std::vector<uint8_t> readFile(const std::string& path) {
+  std::ifstream f(path, std::ios::binary);
+  return std::vector<uint8_t>((std::istreambuf_iterator<char>(f)),
+                              std::istreambuf_iterator<char>());
+}
+
+static void testCompositeRegionOffset() {
+  Document doc(200, 160);
+  fillLayer(doc.layer(0), Color{20, 40, 60, 255});
+  Layer* top = doc.addLayer(LayerKind::Raster, "Arriba");
+  for (int y = 40; y < 60; ++y)
+    for (int x = 30; x < 50; ++x) top->pixels().set(x, y, Color{250, 250, 250, 255});
+
+  RectI region{10, 20, 120, 100};
+  std::vector<uint8_t> buf((size_t)region.w * region.h * 4, 0);
+  doc.composite(region, buf.data(), region.w, Color{0, 0, 0, 0});
+
+  auto at = [&](int x, int y) { return buf[((size_t)y * region.w + x) * 4]; };
+  assert(at(5, 5) == 20);        // fondo de la capa 0, desplazado
+  assert(at(25, 25) == 250);     // la capa superior cae en (30,40) del documento
+  assert(at(25, 5) == 20);       // una fila más arriba sigue el fondo
+  assert(at(5, 25) == 20);
+  assert(buf[((size_t)25 * region.w + 25) * 4 + 3] == 255);  // opaco
+}
+
+static void testDocumentRoundTrip() {
+  const std::string a = "/tmp/crea_a.crea", b = "/tmp/crea_b.crea";
+  Document doc(600, 400);
+  fillLayer(doc.layer(0), Color{30, 60, 90, 255});
+  Layer* top = doc.addLayer(LayerKind::Raster, "Tinta ñ");
+  Brush brush;
+  brush.color = Color{240, 30, 80, 255};
+  brush.radius = 9;
+  StrokeEngine engine;
+  engine.begin(top->pixels(), brush, 3);
+  for (int i = 0; i < 40; ++i) engine.feedPoint(60.0f + i * 10.0f, 200.0f, 0.9f);
+  engine.end(top->pixels());
+  top->props().opacity = 0.6f;
+  top->props().blend = Blend::Multiply;
+  top->ensureMask();
+  top->mask()->set(10, 10, Color{0, 0, 0, 0});
+
+  std::string error;
+  assert(saveDocument(doc, a, {}, &error));
+  auto loaded = loadDocument(a, &error);
+  if (!loaded) std::printf("carga: %s\n", error.c_str());
+  assert(loaded && loaded->layerCount() == doc.layerCount());
+  assert(loaded->width() == 600 && loaded->height() == 400);
+  assert(loaded->layer(1).props().name == "Tinta ñ");
+  assert(loaded->layer(1).props().blend == Blend::Multiply);
+  assert(std::abs(loaded->layer(1).props().opacity - 0.6f) < 0.001f);
+  assert(loaded->layer(1).hasMask());
+  assert(loaded->layer(1).mask()->get(10, 10).a == 0);
+  assert(loaded->layer(1).pixels().get(100, 200).a > 100);
+  assert(loaded->layer(0).pixels().get(5, 5).r == 30);
+
+  // Segundo guardado byte a byte idéntico.
+  assert(saveDocument(*loaded, b, {}, &error));
+  assert(readFile(a) == readFile(b));
+
+  // Corrupción detectada.
+  auto bytes = readFile(a);
+  bytes[bytes.size() / 2] ^= 0xff;
+  { std::ofstream f("/tmp/crea_bad.crea", std::ios::binary); f.write((const char*)bytes.data(), bytes.size()); }
+  assert(!loadDocument("/tmp/crea_bad.crea", &error));
+
+  // Archivo ajeno.
+  { std::ofstream f("/tmp/crea_txt.crea"); f << "hola"; }
+  assert(!loadDocument("/tmp/crea_txt.crea", &error));
+  std::remove(a.c_str());
+  std::remove(b.c_str());
+  std::remove("/tmp/crea_bad.crea");
+  std::remove("/tmp/crea_txt.crea");
+}
+
 int main() {
   testStampAndUndo();
   testTipProfile();
@@ -307,6 +486,12 @@ int main() {
   testShapes();
   testFillTolerance();
   testFillUnderEdge();
+  testDocumentOrder();
+  testLayerMask();
+  testDocumentHistory();
+  testDuplicateLayer();
+  testCompositeRegionOffset();
+  testDocumentRoundTrip();
   std::puts("core_test: OK");
   return 0;
 }

@@ -17,7 +17,8 @@ class UndoStack : public TileSink {
 
   // Captura incremental por baldosa.
   void beginStroke(TileCanvas& canvas);
-  void endStroke();
+  // Cierra el paso; devuelve true si apiló algo.
+  bool endStroke();
   // Abandona el paso en curso sin apilarlo (cancelar forma).
   void discardStroke();
 
@@ -30,6 +31,7 @@ class UndoStack : public TileSink {
   size_t undoSize() const { return undo_.size(); }
   size_t redoSize() const { return redo_.size(); }
   void clear();
+  void clearRedo();
 
   bool needsTile(int tx, int ty) override;
   void onTileWillChange(int tx, int ty, const uint8_t* oldPixels) override;

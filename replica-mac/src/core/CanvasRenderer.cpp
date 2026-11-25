@@ -1,5 +1,7 @@
 #include "CanvasRenderer.h"
 
+#include "Document.h"
+
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -11,8 +13,22 @@ struct Sample {
   float r = 0.0f, g = 0.0f, b = 0.0f;
 };
 
-void accumulate(const TileCanvas& canvas, int x, int y, Sample& s) {
-  Color c = canvas.get(x, y);
+struct CanvasSource {
+  const TileCanvas& canvas;
+  Color get(int x, int y) const { return canvas.get(x, y); }
+  RectI bounds() const { return canvas.bounds(); }
+};
+
+struct DocumentSource {
+  const Document& doc;
+  RectI document{};
+  Color get(int x, int y) const { return doc.colorAt(x, y); }
+  RectI bounds() const { return document; }
+};
+
+template <class Source>
+void accumulateAt(const Source& src, int x, int y, Sample& s) {
+  Color c = src.get(x, y);
   if (c.a == 0) return;
   float a = c.a / 255.0f;
   s.a += a;
@@ -27,13 +43,14 @@ inline void put(uint8_t* d, uint8_t r, uint8_t g, uint8_t b) {
 
 }  // namespace
 
-void renderCanvasRegion(const TileCanvas& canvas, RectI region, int outW, int outH, uint8_t* dst,
-                        const RenderOptions& o) {
+template <class Source>
+void renderImpl(const Source& src, RectI region, int outW, int outH, uint8_t* dst,
+                const RenderOptions& o) {
   if (outW <= 0 || outH <= 0 || region.empty()) return;
   const float scale = static_cast<float>(outH) / region.h;
   const int samplesPerAxis = scale < 0.5f ? 2 : 1;
   const float footprint = 1.0f / std::max(scale, 0.0001f);
-  RectI bounds = canvas.bounds();
+  RectI bounds = src.bounds();
 
   for (int oy = 0; oy < outH; ++oy) {
     float cy = region.y + (oy + 0.5f) / scale;
@@ -54,7 +71,7 @@ void renderCanvasRegion(const TileCanvas& canvas, RectI region, int outW, int ou
         int py = iy + static_cast<int>((sy + 0.5f) * footprint / samplesPerAxis);
         for (int sx = 0; sx < samplesPerAxis; ++sx) {
           int px = ix + static_cast<int>((sx + 0.5f) * footprint / samplesPerAxis);
-          accumulate(canvas, px, py, s);
+          accumulateAt(src, px, py, s);
           ++n;
         }
       }
@@ -104,6 +121,11 @@ void renderCanvasRegion(const TileCanvas& canvas, RectI region, int outW, int ou
   }
 }
 
+void renderCanvasRegion(const TileCanvas& canvas, RectI region, int outW, int outH, uint8_t* dst,
+                        const RenderOptions& o) {
+  renderImpl(CanvasSource{canvas}, region, outW, outH, dst, o);
+}
+
 void renderThumbnail(const TileCanvas& canvas, int maxW, int maxH, uint8_t* dst,
                      const RenderOptions& options, int* outW, int* outH) {
   int w = canvas.width(), h = canvas.height();
@@ -116,4 +138,23 @@ void renderThumbnail(const TileCanvas& canvas, int maxW, int maxH, uint8_t* dst,
   o.checkerSize = 8;
   o.drawBorder = true;
   renderCanvasRegion(canvas, canvas.bounds(), *outW, *outH, dst, o);
+}
+
+void renderDocumentRegion(const Document& doc, RectI region, int outW, int outH, uint8_t* dst,
+                          const RenderOptions& o) {
+  renderImpl(DocumentSource{doc, doc.bounds()}, region, outW, outH, dst, o);
+}
+
+void renderDocumentThumbnail(const Document& doc, int maxW, int maxH, uint8_t* dst,
+                             const RenderOptions& options, int* outW, int* outH) {
+  int w = doc.width(), h = doc.height();
+  float k = std::min(static_cast<float>(maxW) / w, static_cast<float>(maxH) / h);
+  k = std::min(1.0f, k);
+  *outW = std::max(1, static_cast<int>(w * k));
+  *outH = std::max(1, static_cast<int>(h * k));
+
+  RenderOptions o = options;
+  o.checkerSize = 8;
+  o.drawBorder = true;
+  renderImpl(DocumentSource{doc, doc.bounds()}, doc.bounds(), *outW, *outH, dst, o);
 }

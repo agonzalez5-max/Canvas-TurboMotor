@@ -10,6 +10,9 @@
 
 #include "core/Brush.h"
 #include "core/CanvasRenderer.h"
+#include "core/Document.h"
+#include "core/DocumentHistory.h"
+#include "core/DocumentIO.h"
 #include "core/Shapes.h"
 #include "core/StrokeEngine.h"
 #include "core/TileCanvas.h"
@@ -40,8 +43,13 @@ static NSColor* colorFromColor(Color c) {
 }
 
 @interface CanvasView () {
-  std::unique_ptr<TileCanvas> _canvas;
+  std::unique_ptr<Document> _doc;
   std::unique_ptr<UndoStack> _undo;
+  std::unique_ptr<DocumentHistory> _layerHistory;
+  std::vector<char> _history;          // 'p' píxel, 'l' capa
+  std::vector<Layer*> _pixelLayers;    // capa de cada paso de píxel
+  std::vector<char> _redoHistory;
+  std::vector<Layer*> _redoPixelLayers;
   std::unique_ptr<SampleQueue> _queue;
   std::unique_ptr<StrokeEngine> _engine;
   Brush _toolBrushes[3];
@@ -81,8 +89,9 @@ static NSColor* colorFromColor(Color c) {
   if ((self = [super initWithFrame:frame])) {
     self.wantsLayer = YES;
     self.layer.masksToBounds = YES;
-    _canvas = std::make_unique<TileCanvas>(kDefaultW, kDefaultH);
+    _doc = std::make_unique<Document>(kDefaultW, kDefaultH);
     _undo = std::make_unique<UndoStack>(300);
+    _layerHistory = std::make_unique<DocumentHistory>(120);
     _queue = std::make_unique<SampleQueue>(8192);
     _engine = std::make_unique<StrokeEngine>();
 
@@ -111,7 +120,7 @@ static NSColor* colorFromColor(Color c) {
     _fillTolerance = 0.12;
     _tool = CanvasToolBrush;
     _zoom = 0.3;
-    _cam = NSMakePoint(_canvas->width() / 2.0, _canvas->height() / 2.0);
+    _cam = NSMakePoint(_doc->width() / 2.0, _doc->height() / 2.0);
     _hover = NSMakePoint(-1000, -1000);
 
     _timer = [NSTimer timerWithTimeInterval:1.0 / 120.0
@@ -148,8 +157,150 @@ static NSColor* colorFromColor(Color c) {
 
 #pragma mark - Propiedades
 
-- (int)canvasWidth { return _canvas->width(); }
-- (int)canvasHeight { return _canvas->height(); }
+- (int)canvasWidth { return _doc->width(); }
+- (int)canvasHeight { return _doc->height(); }
+
+- (TileCanvas*)layerCanvas {
+  Layer* layer = _doc->active();
+  if (!layer) layer = _doc->addLayer();
+  return &layer->pixels();
+}
+
+- (int)layerCount { return (int)_doc->layerCount(); }
+- (int)activeLayerIndex { return _doc->activeIndex(); }
+- (BOOL)activeLayerLocked { return _doc->active() ? _doc->active()->props().locked : NO; }
+
+- (size_t)tileCount {
+  size_t total = 0;
+  for (size_t i = 0; i < _doc->layerCount(); ++i) total += _doc->layer((int)i).pixels().tileCount();
+  return total;
+}
+
+- (uint64_t)documentRevision { return _doc->revision(); }
+
+// Con una sola capa visible y opaca la composición es la propia capa: se evita
+// recorrer la pila por píxel.
+- (BOOL)singleLayerFlatten {
+  if (_doc->layerCount() != 1) return NO;
+  const Layer& layer = _doc->layer(0);
+  return layer.props().visible && layer.props().opacity >= 0.999f &&
+         layer.props().blend == Blend::Normal && !layer.hasMask();
+}
+
+- (Color)compositeColorAtX:(int)x y:(int)y {
+  uint8_t pixel[4] = {0, 0, 0, 0};
+  _doc->composite(RectI{x, y, 1, 1}, pixel, 1, Color{0, 0, 0, 0});
+  return Color{pixel[0], pixel[1], pixel[2], pixel[3]};
+}
+
+- (void)resizeDocumentToWidth:(int)width height:(int)height {
+  for (size_t i = 0; i < _doc->layerCount(); ++i) {
+    Layer& layer = _doc->layer((int)i);
+    layer.pixels().resize(width, height);
+    if (layer.hasMask()) layer.mask()->resize(width, height);
+  }
+  _doc->bumpRevision();
+  _cam = NSMakePoint(width / 2.0, height / 2.0);
+}
+
+- (void)pushHistory:(char)kind layer:(Layer*)layer {
+  _history.push_back(kind);
+  if (kind == 'p') _pixelLayers.push_back(layer);
+  _redoHistory.clear();
+  _redoPixelLayers.clear();
+}
+
+- (NSString*)layerNameAtIndex:(int)index {
+  if (index < 0 || index >= [self layerCount]) return @"";
+  return [NSString stringWithUTF8String:_doc->layer(index).props().name.c_str()];
+}
+
+- (BOOL)layerVisibleAtIndex:(int)index {
+  if (index < 0 || index >= [self layerCount]) return NO;
+  return _doc->layer(index).props().visible;
+}
+
+- (CGFloat)layerOpacityAtIndex:(int)index {
+  if (index < 0 || index >= [self layerCount]) return 1.0;
+  return _doc->layer(index).props().opacity;
+}
+
+- (void)selectLayer:(int)index {
+  if (_engine->active()) return;
+  if (_doc->setActive(index)) {
+    [self setNeedsDisplay:YES];
+    [self notify];
+  }
+}
+
+- (void)addLayer {
+  if (_engine->active()) return;
+  _doc->addLayer();
+  [self pushHistory:'l' layer:nullptr];
+  [self setNeedsDisplay:YES];
+  [self notify];
+}
+
+- (void)deleteActiveLayer {
+  if (_engine->active()) return;
+  if (_doc->layerCount() <= 1) return;
+  _layerHistory->removeLayer(*_doc, _doc->activeIndex());
+  [self pushHistory:'l' layer:nullptr];
+  [self setNeedsDisplay:YES];
+  [self notify];
+}
+
+- (void)duplicateActiveLayer {
+  if (_engine->active()) return;
+  auto copy = _doc->duplicateLayer(_doc->activeIndex());
+  if (!copy) return;
+  _layerHistory->insertLayer(*_doc, _doc->activeIndex() + 1, std::move(copy));
+  [self pushHistory:'l' layer:nullptr];
+  [self setNeedsDisplay:YES];
+  [self notify];
+}
+
+- (void)moveActiveLayerBy:(int)delta {
+  if (_engine->active()) return;
+  int index = _doc->activeIndex();
+  int to = std::min([self layerCount] - 1, std::max(0, index + delta));
+  if (to == index) return;
+  if (_layerHistory->moveLayer(*_doc, index, to)) {
+    [self pushHistory:'l' layer:nullptr];
+    [self setNeedsDisplay:YES];
+    [self notify];
+  }
+}
+
+- (void)setLayerVisible:(BOOL)visible atIndex:(int)index {
+  if (index < 0 || index >= [self layerCount]) return;
+  LayerProps props = _doc->layer(index).props();
+  props.visible = visible;
+  if (_layerHistory->setProps(*_doc, index, props)) {
+    [self pushHistory:'l' layer:nullptr];
+    [self setNeedsDisplay:YES];
+  }
+}
+
+- (void)setLayerOpacity:(CGFloat)opacity atIndex:(int)index {
+  if (index < 0 || index >= [self layerCount]) return;
+  LayerProps props = _doc->layer(index).props();
+  props.opacity = std::min(1.0f, std::max(0.0f, (float)opacity));
+  if (_layerHistory->setProps(*_doc, index, props)) {
+    [self pushHistory:'l' layer:nullptr];
+    [self setNeedsDisplay:YES];
+  }
+}
+
+- (void)renameLayerAtIndex:(int)index to:(NSString*)name {
+  if (index < 0 || index >= [self layerCount]) return;
+  LayerProps props = _doc->layer(index).props();
+  props.name = name.UTF8String;
+  if (_layerHistory->setProps(*_doc, index, props)) {
+    [self pushHistory:'l' layer:nullptr];
+    [self notify];
+  }
+}
 
 - (void)setTool:(CanvasTool)tool {
   if (tool == _tool) return;
@@ -219,11 +370,11 @@ static NSColor* colorFromColor(Color c) {
 
 - (void)notify {
   if (!self.onStatus) return;
-  double mb = (double)_canvas->tileCount() * 256.0 * 256.0 * 4.0 / (1024.0 * 1024.0);
+  double mb = (double)[self tileCount] * 256.0 * 256.0 * 4.0 / (1024.0 * 1024.0);
   self.onStatus([NSString stringWithFormat:
       @"%@ · %.0f%% · %.0f° · %d×%d · baldosas %zu · %.1f MB · p95 %.1f ms · %.0f evt/s · cola %zu",
-      [self toolName], _zoom * 100.0, _rotation * 180.0 / M_PI, _canvas->width(),
-      _canvas->height(), _canvas->tileCount(), mb, _stats.p95FrameMs(), _stats.eventsPerSecond(),
+      [self toolName], _zoom * 100.0, _rotation * 180.0 / M_PI, _doc->width(),
+      _doc->height(), [self tileCount], mb, _stats.p95FrameMs(), _stats.eventsPerSecond(),
       _queue->pending()]);
 }
 
@@ -313,30 +464,55 @@ static NSColor* colorFromColor(Color c) {
 #pragma mark - Acciones
 
 - (void)undo {
-  if (_engine->active()) return;
-  if (_undo->undo(*_canvas)) [self setNeedsDisplay:YES];
+  if (_engine->active() || _history.empty()) return;
+  char kind = _history.back();
+  _history.pop_back();
+  if (kind == 'p') {
+    Layer* layer = _pixelLayers.back();
+    _pixelLayers.pop_back();
+    if (layer) _undo->undo(layer->pixels());
+  } else {
+    _layerHistory->undo(*_doc);
+  }
+  _redoHistory.push_back(kind);
+  if (kind == 'p') _redoPixelLayers.push_back(nullptr);
+  _cacheRevision = 0;
+  [self setNeedsDisplay:YES];
   [self notify];
 }
 
 - (void)redo {
-  if (_engine->active()) return;
-  if (_undo->redo(*_canvas)) [self setNeedsDisplay:YES];
+  if (_engine->active() || _redoHistory.empty()) return;
+  char kind = _redoHistory.back();
+  _redoHistory.pop_back();
+  if (kind == 'p') {
+    Layer* layer = _redoPixelLayers.back();
+    _redoPixelLayers.pop_back();
+    if (layer) _undo->redo(layer->pixels());
+  } else {
+    _layerHistory->redo(*_doc);
+  }
+  _history.push_back(kind);
+  if (kind == 'p') _pixelLayers.push_back(nullptr);
+  _cacheRevision = 0;
+  [self setNeedsDisplay:YES];
   [self notify];
 }
 
 - (void)clearCanvas {
   if (_engine->active()) return;
-  _undo->snapshot(*_canvas, _canvas->bounds());
-  _canvas->clear();
+  _undo->beginStroke(*[self layerCanvas]);
+  [self layerCanvas]->clear();
+  if (_undo->endStroke()) [self pushHistory:'p' layer:_doc->active()];
   [self setNeedsDisplay:YES];
   [self notify];
 }
 
 - (void)fitToWindow {
-  CGFloat zx = (self.bounds.size.width - 96) / (CGFloat)_canvas->width();
-  CGFloat zy = (self.bounds.size.height - 96) / (CGFloat)_canvas->height();
+  CGFloat zx = (self.bounds.size.width - 96) / (CGFloat)_doc->width();
+  CGFloat zy = (self.bounds.size.height - 96) / (CGFloat)_doc->height();
   _zoom = std::min(kMaxZoom, std::max(kMinZoom, std::min(zx, zy)));
-  _cam = NSMakePoint(_canvas->width() / 2.0, _canvas->height() / 2.0);
+  _cam = NSMakePoint(_doc->width() / 2.0, _doc->height() / 2.0);
   [self setNeedsDisplay:YES];
   if (self.onViewChanged) self.onViewChanged();
   [self notify];
@@ -371,23 +547,28 @@ static NSColor* colorFromColor(Color c) {
 - (void)clampCamera {
   // Deja al menos 40 pt de lienzo a la vista.
   CGFloat margin = 40.0 / _zoom;
-  _cam.x = std::min((CGFloat)_canvas->width() + margin, std::max(-margin, _cam.x));
-  _cam.y = std::min((CGFloat)_canvas->height() + margin, std::max(-margin, _cam.y));
+  _cam.x = std::min((CGFloat)_doc->width() + margin, std::max(-margin, _cam.x));
+  _cam.y = std::min((CGFloat)_doc->height() + margin, std::max(-margin, _cam.y));
 }
 
 - (void)newCanvasWithWidth:(int)width height:(int)height {
-  if (_engine->active()) _engine->cancel(*_canvas);
-  _canvas = std::make_unique<TileCanvas>(std::max(16, width), std::max(16, height));
+  if (_engine->active()) _engine->cancel(*[self layerCanvas]);
+  _doc = std::make_unique<Document>(std::max(16, width), std::max(16, height));
   _cacheRevision = 0;
   _undo->clear();
+  _layerHistory->clear();
+  _history.clear();
+  _pixelLayers.clear();
+  _redoHistory.clear();
+  _redoPixelLayers.clear();
   _queue->resetCounters();
   [self fitToWindow];
 }
 
 - (void)resizeCanvasToWidth:(int)width height:(int)height {
   if (_engine->active()) return;
-  _undo->snapshot(*_canvas, _canvas->bounds());
-  _canvas->resize(std::max(16, width), std::max(16, height));
+  _undo->snapshot(*[self layerCanvas], _doc->bounds());
+  [self resizeDocumentToWidth:std::max(16, width) height:std::max(16, height)];
   _cacheRevision = 0;
   [self fitToWindow];
 }
@@ -402,19 +583,20 @@ static NSColor* colorFromColor(Color c) {
 #pragma mark - Exportar y miniatura
 
 - (BOOL)exportPNGTo:(NSURL*)url error:(NSError**)error {
-  size_t bytes = (size_t)_canvas->width() * _canvas->height() * 4;
+  size_t bytes = (size_t)_doc->width() * _doc->height() * 4;
   uint8_t* buffer = static_cast<uint8_t*>(malloc(bytes));
   if (!buffer) {
     if (error) *error = [NSError errorWithDomain:@"ReplicaCSP" code:2
                                            userInfo:@{NSLocalizedDescriptionKey : @"Sin memoria"}];
     return NO;
   }
-  _canvas->compositeInto(buffer, Color{255, 255, 255, 255});
+  _doc->composite(RectI{0, 0, _doc->width(), _doc->height()}, buffer, _doc->width(),
+                  Color{255, 255, 255, 255});
 
   CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
   CGDataProviderRef provider = CGDataProviderCreateWithData(nullptr, buffer, bytes, releasePixels);
-  CGImageRef image = CGImageCreate(_canvas->width(), _canvas->height(), 8, 32,
-                                   (size_t)_canvas->width() * 4, space,
+  CGImageRef image = CGImageCreate(_doc->width(), _doc->height(), 8, 32,
+                                   (size_t)_doc->width() * 4, space,
                                    kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big, provider,
                                    nullptr, false, kCGRenderingIntentDefault);
   CGImageDestinationRef dest =
@@ -436,10 +618,50 @@ static NSColor* colorFromColor(Color c) {
   return ok;
 }
 
+- (BOOL)saveToURL:(NSURL*)url error:(NSError**)error {
+  if (_engine->active()) return NO;
+  std::string path = url.fileSystemRepresentation;
+  std::string message;
+  if (!saveDocument(*_doc, path, {}, &message)) {
+    if (error) *error = [NSError errorWithDomain:@"ReplicaCSP" code:3
+                                           userInfo:@{NSLocalizedDescriptionKey :
+                                                          [NSString stringWithUTF8String:message.c_str()]}];
+    return NO;
+  }
+  return YES;
+}
+
+- (BOOL)loadFromURL:(NSURL*)url error:(NSError**)error {
+  if (_engine->active()) return NO;
+  std::string message;
+  auto doc = loadDocument(url.fileSystemRepresentation, &message);
+  if (!doc) {
+    if (error) *error = [NSError errorWithDomain:@"ReplicaCSP" code:4
+                                           userInfo:@{NSLocalizedDescriptionKey :
+                                                          [NSString stringWithUTF8String:message.c_str()]}];
+    return NO;
+  }
+  _doc = std::move(doc);
+  _undo->clear();
+  _layerHistory->clear();
+  _history.clear();
+  _pixelLayers.clear();
+  _redoHistory.clear();
+  _redoPixelLayers.clear();
+  _cacheRevision = 0;
+  [self fitToWindow];
+  [self setNeedsDisplay:YES];
+  [self notify];
+  return YES;
+}
+
 - (void)renderThumbnailInto:(void*)rgba maxWidth:(int)maxW maxHeight:(int)maxH
                    outWidth:(int*)outW outHeight:(int*)outH {
   RenderOptions o;
-  renderThumbnail(*_canvas, maxW, maxH, static_cast<uint8_t*>(rgba), o, outW, outH);
+  if ([self singleLayerFlatten])
+    renderThumbnail(*[self layerCanvas], maxW, maxH, static_cast<uint8_t*>(rgba), o, outW, outH);
+  else
+    renderDocumentThumbnail(*_doc, maxW, maxH, static_cast<uint8_t*>(rgba), o, outW, outH);
 }
 
 - (void)getVisibleCanvasRect:(void*)rect {
@@ -450,28 +672,28 @@ static NSColor* colorFromColor(Color c) {
 
 - (void)selftestStart {
   self.tool = CanvasToolBrush;
-  _cam = NSMakePoint(_canvas->width() / 2.0, _canvas->height() / 2.0);
+  _cam = NSMakePoint(_doc->width() / 2.0, _doc->height() / 2.0);
   _zoom = 0.6;
   [self.window makeFirstResponder:self];
   _strokeActive = YES;
-  _undo->beginStroke(*_canvas);
-  _engine->begin(*_canvas, *_brush, 7);
-  _lastPoint = NSMakePoint(_canvas->width() / 2.0, _canvas->height() / 2.0);
+  _undo->beginStroke(*[self layerCanvas]);
+  _engine->begin(*[self layerCanvas], *_brush, 7);
+  _lastPoint = NSMakePoint(_doc->width() / 2.0, _doc->height() / 2.0);
   StrokeSample first;
   first.x = _lastPoint.x;
   first.y = _lastPoint.y;
   first.pressure = 0.9f;
   first.timeNs = Stats::nowNs();
   _engine->feed(first);
-  _engine->flush(*_canvas);
+  _engine->flush(*[self layerCanvas]);
 }
 
 - (void)selftestPush {
   static float t = 0;
   t += 0.035f;
   StrokeSample s;
-  s.x = _canvas->width() / 2.0f + std::sin(t * 1.7f) * 260.0f;
-  s.y = _canvas->height() / 2.0f + t * 150.0f;
+  s.x = _doc->width() / 2.0f + std::sin(t * 1.7f) * 260.0f;
+  s.y = _doc->height() / 2.0f + t * 150.0f;
   s.pressure = 0.35f + 0.55f * (0.5f + 0.5f * std::sin(t * 0.7f));
   s.timeNs = Stats::nowNs() - 1'500'000;
   _queue->push(s);
@@ -479,16 +701,18 @@ static NSColor* colorFromColor(Color c) {
 
 - (void)selftestEnd {
   [self drainSamples];
-  _engine->end(*_canvas);
+  _engine->end(*[self layerCanvas]);
   _strokeActive = NO;
-  _undo->endStroke();
+  Layer* layer = _doc->active();
+  if (_undo->endStroke()) [self pushHistory:'p' layer:layer];
 }
 
 - (void)runVisualDemo {
-  CGFloat cx = _canvas->width() / 2.0, cy = _canvas->height() / 2.0;
+  CGFloat cx = _doc->width() / 2.0, cy = _doc->height() / 2.0;
   _cam = NSMakePoint(cx, cy);
   _zoom = 0.62;
 
+  Layer* demoLayer = _doc->addLayer(LayerKind::Raster, "Demostración");
   Brush b = _toolBrushes[0];
   b.radius = 34;
   b.opacity = 0.8f;
@@ -496,31 +720,31 @@ static NSColor* colorFromColor(Color c) {
   b.taperIn = 50;
   b.taperOut = 110;
   b.sizePressure = 0.85f;
-  _undo->beginStroke(*_canvas);
-  _engine->begin(*_canvas, b, 41);
+  _undo->beginStroke(demoLayer->pixels());
+  _engine->begin(demoLayer->pixels(), b, 41);
   for (int i = 0; i < 110; ++i) {
     StrokeSample s;
     s.x = cx - 500 + i * 9.0f;
     s.y = cy + std::sin(i * 0.15f) * 190.0f;
     s.pressure = 0.55f + 0.45f * std::sin(i * 0.09f);
     _engine->feed(s);
-    if (i % 5 == 0) _engine->flush(*_canvas);
+    if (i % 5 == 0) _engine->flush(demoLayer->pixels());
   }
-  _engine->end(*_canvas);
-  _undo->endStroke();
+  _engine->end(demoLayer->pixels());
+  if (_undo->endStroke()) [self pushHistory:'p' layer:demoLayer];
 
   Brush outline = _toolBrushes[1];
   outline.radius = 7;
   outline.color = Color{218, 42, 60, 255};
-  _undo->beginStroke(*_canvas);
-  _engine->begin(*_canvas, outline, 42);
+  _undo->beginStroke(demoLayer->pixels());
+  _engine->begin(demoLayer->pixels(), outline, 42);
   traceShape(*_engine, ShapeKind::Ellipse, cx + 120, cy - 250, cx + 470, cy + 40, 1.0f);
   traceShape(*_engine, ShapeKind::Rectangle, cx - 450, cy - 280, cx - 120, cy - 120, 1.0f);
-  _engine->end(*_canvas);
-  _undo->endStroke();
+  _engine->end(demoLayer->pixels());
+  if (_undo->endStroke()) [self pushHistory:'p' layer:demoLayer];
 
-  _canvas->floodFill((int)(cx - 285), (int)(cy - 200), Color{250, 198, 42, 255}, 0.08f,
-                     Blend::Normal, 0.8f);
+  demoLayer->pixels().floodFill((int)(cx - 285), (int)(cy - 200), Color{250, 198, 42, 255}, 0.08f,
+                                Blend::Normal, 0.8f);
 
   Brush green = _toolBrushes[0];
   green.color = Color{24, 168, 112, 255};
@@ -533,8 +757,8 @@ static NSColor* colorFromColor(Color c) {
   green.taperOut = 30;
   green.smoothing = 0.5f;
   green.angleFollowsDirection = true;
-  _undo->beginStroke(*_canvas);
-  _engine->begin(*_canvas, green, 43);
+  _undo->beginStroke(demoLayer->pixels());
+  _engine->begin(demoLayer->pixels(), green, 43);
   for (int i = 0; i < 70; ++i) {
     StrokeSample s;
     s.x = cx - 420 + i * 11.0f;
@@ -542,17 +766,17 @@ static NSColor* colorFromColor(Color c) {
     s.pressure = 1.0f;
     _engine->feed(s);
   }
-  _engine->end(*_canvas);
-  _undo->endStroke();
+  _engine->end(demoLayer->pixels());
+  if (_undo->endStroke()) [self pushHistory:'p' layer:demoLayer];
 
   [self setNeedsDisplay:YES];
   [self notify];
 }
 
 - (void)printMetrics {
-  double mb = (double)_canvas->tileCount() * 0.25;
+  double mb = (double)[self tileCount] * 0.25;
   std::printf("selftest: { \"p95_ms\": %.2f, \"eventos_s\": %.0f, \"baldosas\": %zu, \"mb\": %.1f }\n",
-              _stats.p95FrameMs(), _stats.eventsPerSecond(), _canvas->tileCount(), mb);
+              _stats.p95FrameMs(), _stats.eventsPerSecond(), [self tileCount], mb);
 }
 
 #pragma mark - Transformación
@@ -574,7 +798,7 @@ static NSColor* colorFromColor(Color c) {
 
 - (BOOL)canvasContainsViewPoint:(NSPoint)v {
   NSPoint p = [self canvasFromView:v];
-  return p.x >= 0 && p.y >= 0 && p.x < _canvas->width() && p.y < _canvas->height();
+  return p.x >= 0 && p.y >= 0 && p.x < _doc->width() && p.y < _doc->height();
 }
 
 - (RectI)visibleCanvas {
@@ -589,7 +813,7 @@ static NSColor* colorFromColor(Color c) {
   }
   int margin = (int)std::ceil(24.0 / _zoom) + 4;
   return RectI::fromBounds(x0 - margin, y0 - margin, x1 + margin, y1 + margin)
-      .intersected(_canvas->bounds());
+      .intersected(_doc->bounds());
 }
 
 #pragma mark - Dibujo
@@ -609,7 +833,7 @@ static NSColor* colorFromColor(Color c) {
 
   RectI r = [self visibleCanvas];
   if (!r.empty()) {
-    BOOL valid = _cacheImage && _cacheRevision == _canvas->revision() &&
+    BOOL valid = _cacheImage && _cacheRevision == [self documentRevision] &&
                  _cacheZoom == _zoom && _cacheRotation == _rotation && _cacheScale == scale &&
                  NSEqualPoints(_cacheCam, _cam) && _cacheRegion.x == r.x && _cacheRegion.y == r.y &&
                  _cacheRegion.w == r.w && _cacheRegion.h == r.h;
@@ -621,7 +845,24 @@ static NSColor* colorFromColor(Color c) {
       if (buf) {
         RenderOptions o;
         o.checkerSize = std::min(512, std::max(3, (int)std::lround(12 * scale / _zoom)));
-        renderCanvasRegion(*_canvas, r, outW, outH, buf, o);
+        if ([self singleLayerFlatten])
+          renderCanvasRegion(*[self layerCanvas], r, outW, outH, buf, o);
+        else
+          renderDocumentRegion(*_doc, r, outW, outH, buf, o);
+        if (std::getenv("CSP_DUMPBUF")) {
+          static int n = 0;
+          ++n;
+          if (n <= 3) {
+            CGColorSpaceRef sp = CGColorSpaceCreateDeviceRGB();
+            CGDataProviderRef pr = CGDataProviderCreateWithData(nullptr, buf, bytes, nullptr);
+            CGImageRef im = CGImageCreate(outW, outH, 8, 32, (size_t)outW * 4, sp,
+                kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big, pr, nullptr, false, kCGRenderingIntentDefault);
+            NSBitmapImageRep* rep = [[NSBitmapImageRep alloc] initWithCGImage:im];
+            BOOL wrote = [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:@"/tmp/buf.png" atomically:YES];
+            std::fprintf(stderr, "dump wrote=%d w=%d h=%d\n", wrote, outW, outH);
+            CGImageRelease(im); CGDataProviderRelease(pr); CGColorSpaceRelease(sp);
+          }
+        }
 
         CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
         CGDataProviderRef provider =
@@ -637,7 +878,7 @@ static NSColor* colorFromColor(Color c) {
           _cacheRotation = _rotation;
           _cacheScale = scale;
           _cacheCam = _cam;
-          _cacheRevision = _canvas->revision();
+          _cacheRevision = [self documentRevision];
         }
         CGImageRelease(image);
         CGDataProviderRelease(provider);
@@ -669,9 +910,9 @@ static NSColor* colorFromColor(Color c) {
 
 - (void)drawBorderInContext:(CGContextRef)ctx {
   NSPoint corners[4] = {[self viewFromCanvas:NSMakePoint(0, 0)],
-                        [self viewFromCanvas:NSMakePoint(_canvas->width(), 0)],
-                        [self viewFromCanvas:NSMakePoint(_canvas->width(), _canvas->height())],
-                        [self viewFromCanvas:NSMakePoint(0, _canvas->height())]};
+                        [self viewFromCanvas:NSMakePoint(_doc->width(), 0)],
+                        [self viewFromCanvas:NSMakePoint(_doc->width(), _doc->height())],
+                        [self viewFromCanvas:NSMakePoint(0, _doc->height())]};
   CGMutablePathRef path = CGPathCreateMutable();
   CGPathMoveToPoint(path, nullptr, corners[0].x, corners[0].y);
   for (int i = 1; i < 4; ++i) CGPathAddLineToPoint(path, nullptr, corners[i].x, corners[i].y);
@@ -744,7 +985,7 @@ static NSColor* colorFromColor(Color c) {
 
   NSString* metrics = [NSString
       stringWithFormat:@"p95 %.1f ms · %.0f evt/s · %.1f MB", _stats.p95FrameMs(),
-                       _stats.eventsPerSecond(), _canvas->tileCount() * 0.25];
+                       _stats.eventsPerSecond(), [self tileCount] * 0.25];
   NSDictionary* metricsAttrs = @{
     NSFontAttributeName : [NSFont monospacedSystemFontOfSize:10 weight:NSFontWeightRegular],
     NSForegroundColorAttributeName : [NSColor colorWithWhite:0.8 alpha:0.85],
@@ -797,10 +1038,10 @@ static NSColor* colorFromColor(Color c) {
   }
 
   NSPoint p = [self canvasFromView:v];
-  if (p.x < 0 || p.y < 0 || p.x >= _canvas->width() || p.y >= _canvas->height()) return;
+  if (p.x < 0 || p.y < 0 || p.x >= _doc->width() || p.y >= _doc->height()) return;
 
   if (_tool == CanvasToolPicker) {
-    Color c = _canvas->get((int)p.x, (int)p.y);
+    Color c = [self compositeColorAtX:(int)p.x y:(int)p.y];
     if (c.a > 0) {
       if (self.onColorPicked) self.onColorPicked(colorFromColor(c));
     }
@@ -808,10 +1049,10 @@ static NSColor* colorFromColor(Color c) {
   }
 
   if (_tool == CanvasToolFill) {
-    _undo->beginStroke(*_canvas);
-    _canvas->floodFill((int)p.x, (int)p.y, _brush->color, (float)_fillTolerance, Blend::Normal,
+    _undo->beginStroke(*[self layerCanvas]);
+    [self layerCanvas]->floodFill((int)p.x, (int)p.y, _brush->color, (float)_fillTolerance, Blend::Normal,
                        _brush->opacity);
-    _undo->endStroke();
+    if (_undo->endStroke()) [self pushHistory:'p' layer:_doc->active()];
     [self setNeedsDisplay:YES];
     [self notify];
     return;
@@ -821,7 +1062,7 @@ static NSColor* colorFromColor(Color c) {
     _shapeActive = YES;
     _shapeStart = p;
     _shapeCurrent = p;
-    _undo->beginStroke(*_canvas);
+    _undo->beginStroke(*[self layerCanvas]);
     [self restartShapeWithPressure:1.0f];
     return;
   }
@@ -829,11 +1070,11 @@ static NSColor* colorFromColor(Color c) {
   // Pincel, lápiz y borrador.
   _strokeActive = YES;
   _lastPoint = p;
-  _undo->beginStroke(*_canvas);
-  _engine->begin(*_canvas, *_brush, (uint32_t)Stats::nowNs());
+  _undo->beginStroke(*[self layerCanvas]);
+  _engine->begin(*[self layerCanvas], *_brush, (uint32_t)Stats::nowNs());
   StrokeSample s = [self sampleFor:event at:v];
   _engine->feed(s);
-  _engine->flush(*_canvas);
+  _engine->flush(*[self layerCanvas]);
   [self setNeedsDisplay:YES];
   [self notify];
 }
@@ -842,11 +1083,11 @@ static NSColor* colorFromColor(Color c) {
   ShapeKind kind = ShapeKind::Line;
   if (_tool == CanvasToolRect) kind = ShapeKind::Rectangle;
   if (_tool == CanvasToolEllipse) kind = ShapeKind::Ellipse;
-  if (_engine->active()) _engine->cancel(*_canvas);
-  _engine->begin(*_canvas, *_brush, (uint32_t)Stats::nowNs());
+  if (_engine->active()) _engine->cancel(*[self layerCanvas]);
+  _engine->begin(*[self layerCanvas], *_brush, (uint32_t)Stats::nowNs());
   traceShape(*_engine, kind, (float)_shapeStart.x, (float)_shapeStart.y,
              (float)_shapeCurrent.x, (float)_shapeCurrent.y, pressure);
-  _engine->flush(*_canvas);
+  _engine->flush(*[self layerCanvas]);
   [self setNeedsDisplay:YES];
 }
 
@@ -885,8 +1126,9 @@ static NSColor* colorFromColor(Color c) {
   }
   if (_shapeActive) {
     _shapeActive = NO;
-    _engine->end(*_canvas);
-    _undo->endStroke();
+    _engine->end(*[self layerCanvas]);
+    Layer* layer = _doc->active();
+    if (_undo->endStroke()) [self pushHistory:'p' layer:layer];
     [self setNeedsDisplay:YES];
     [self notify];
     return;
@@ -894,8 +1136,9 @@ static NSColor* colorFromColor(Color c) {
   if (_strokeActive) {
     _strokeActive = NO;
     [self drainSamples];
-    _engine->end(*_canvas);
-    _undo->endStroke();
+    _engine->end(*[self layerCanvas]);
+    Layer* layer = _doc->active();
+    if (_undo->endStroke()) [self pushHistory:'p' layer:layer];
     [self setNeedsDisplay:YES];
   }
   [self notify];
@@ -985,7 +1228,7 @@ static NSColor* colorFromColor(Color c) {
     if (_shapeActive || _strokeActive) {
       _shapeActive = NO;
       _strokeActive = NO;
-      _engine->cancel(*_canvas);
+      _engine->cancel(*[self layerCanvas]);
       _undo->discardStroke();
       [self setNeedsDisplay:YES];
       [self notify];
@@ -1056,7 +1299,7 @@ static NSColor* colorFromColor(Color c) {
     _stats.event();
     _engine->feed(s);
   }
-  _engine->flush(*_canvas);
+  _engine->flush(*[self layerCanvas]);
   if (self.onViewChanged) self.onViewChanged();
   [self setNeedsDisplay:YES];
 }

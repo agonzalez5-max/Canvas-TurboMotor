@@ -15,7 +15,8 @@ Este directorio contiene la auditoría del material ya existente, el plan por fa
 | Decisiones cerradas (ADR) | [`docs/decisiones/`](docs/decisiones) |
 | F0 fundaciones (git, build, corpus, etapa) | hecha |
 | F1 captura y lienzo de 8000² con HUD | en curso — pendiente la tableta física |
-| F1.5 lienzo, herramientas y motor | **hecha** — gate G1.5 cumplido (p95 4,7–6,2 ms) |
+| F1.5 lienzo, herramientas y motor | **hecha** — gate G1.5 cumplido (p95 4,7 ms) |
+| F2 documento, capas y `.crea` | **en curso** — capas, composición y guardado hechos |
 
 ## Compilar y ejecutar
 
@@ -32,13 +33,17 @@ make selftest        # trazo sintético a 120 Hz y métricas del HUD
 Controles: arrastrar dibuja · `B` pincel · `N` lápiz · `E` borrador · `G` relleno · `L` línea ·
 `R` rectángulo · `O` elipse · `I` cuentagotas · `H` mano · `[` `]` tamaño · `,` `.` rotar vista ·
 `⌘0` ajustar · `⌘1` tamaño real · `⌥` o espacio + arrastrar mueve · rueda/pellizco = zoom ·
-`⌘Z`/`⌘⇧Z` deshacer/rehacer · `Esc` cancela la forma en curso · `⌘S` exportar PNG.
+`⌘Z`/`⌘⇧Z` deshacer/rehacer · `Esc` cancela la forma en curso · `⇧⌘E` exportar PNG ·
+`⌘S` guardar `.crea` · `⌘O` abrir.
 
 Motor de trazo con acumulación por trazo (opacidad uniforme, sin oscurecer en cruces), estabilizador,
 presión, remate, jitter, tilt y punta elíptica. Relleno por difusión con tolerancia y borde
 antialias, formas con previsualización, undo por baldosa, render HiDPI con caché y navegador.
 
-Límites actuales: una capa, sin GPU ni guardar documento (F2/F4). La tableta física aún no está
+Capas con visibilidad, opacidad, mezcla y máscara; composición por píxel; guardado y apertura en el
+formato propio `.crea` (v0, con CRC y escritura atómica); undo unificado de píxel y capa.
+
+Límites actuales: sin GPU, sin autoguardado ni grupos/ajustes (F2/F4). La tableta física aún no está
 validada en el gate.
 
 ## Documentos

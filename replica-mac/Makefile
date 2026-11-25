@@ -8,7 +8,7 @@ OBJ      := $(patsubst src/%.cpp,$(OBJDIR)/%.o,$(SRC_CPP)) $(patsubst src/%.mm,$
 ARCHS    ?= -arch arm64
 CXXFLAGS := -std=c++17 -O2 -g -Wall -Wextra -Wno-unused-parameter -Isrc -MMD -MP
 OBJCFLAGS:= -fobjc-arc -fmodules
-LDFLAGS  := -framework Cocoa -framework QuartzCore -framework UniformTypeIdentifiers
+LDFLAGS  := -framework Cocoa -framework QuartzCore -framework UniformTypeIdentifiers -lz
 SIGN_ID  ?= -
 
 .PHONY: all app run clean check test perf selftest

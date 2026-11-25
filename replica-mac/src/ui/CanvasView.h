@@ -1,5 +1,7 @@
 #import <Cocoa/Cocoa.h>
 
+class TileCanvas;
+
 typedef NS_ENUM(NSInteger, CanvasTool) {
   CanvasToolBrush = 0,
   CanvasToolPencil,
@@ -63,6 +65,22 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 - (void)setFillTolerance:(CGFloat)value;
 - (CGFloat)fillTolerance;
 
+// Capas (la vista usa la capa activa para dibujar).
+- (int)layerCount;
+- (int)activeLayerIndex;
+- (NSString*)layerNameAtIndex:(int)index;
+- (BOOL)layerVisibleAtIndex:(int)index;
+- (CGFloat)layerOpacityAtIndex:(int)index;
+- (void)selectLayer:(int)index;
+- (void)addLayer;
+- (void)deleteActiveLayer;
+- (void)duplicateActiveLayer;
+- (void)moveActiveLayerBy:(int)delta;
+- (void)setLayerVisible:(BOOL)visible atIndex:(int)index;
+- (void)setLayerOpacity:(CGFloat)opacity atIndex:(int)index;
+- (void)renameLayerAtIndex:(int)index to:(NSString*)name;
+- (BOOL)activeLayerLocked;
+
 - (void)undo;
 - (void)redo;
 - (void)clearCanvas;
@@ -80,6 +98,8 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 - (void)centerOnCanvasPoint:(NSPoint)point;
 
 - (BOOL)exportPNGTo:(NSURL*)url error:(NSError**)error;
+- (BOOL)saveToURL:(NSURL*)url error:(NSError**)error;
+- (BOOL)loadFromURL:(NSURL*)url error:(NSError**)error;
 - (void)selftestStart;
 - (void)selftestPush;
 - (void)selftestEnd;

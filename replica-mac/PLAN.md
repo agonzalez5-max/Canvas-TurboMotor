@@ -107,7 +107,12 @@ p95 ≤ 12 ms y 120 evt/s; render nítido a 2×. **Cumplido**: p95 4,7–6,2 ms,
 
 ---
 
-### F2 — Documento, capas y undo (8 días)
+### F2 — Documento, capas y undo (8 días) — **en curso**
+
+Hecho: `Layer`/`Document` con pila ordenada, visibilidad, bloqueo, opacidad, mezcla y máscara;
+composición por píxel y por región con alfa; comandos de capa reversibles; `.crea` v0 con CRC32 y
+guardado atómico; panel de capas y Abrir/Guardar. Pendiente: autoguardado/recuperación, validación
+de mezcla contra oráculo, grupos y ajustes.
 
 **Objetivo**: modelo de documento correcto y reversible.
 
