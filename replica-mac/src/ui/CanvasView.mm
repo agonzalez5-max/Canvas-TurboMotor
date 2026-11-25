@@ -826,8 +826,10 @@ static NSColor* colorFromColor(Color c) {
   _engine->end(demoLayer->pixels());
   if (_undo->endStroke()) [self pushHistory:'p' layer:demoLayer];
 
+  _undo->beginStroke(demoLayer->pixels());
   demoLayer->pixels().floodFill((int)(cx - 285), (int)(cy - 200), Color{250, 198, 42, 255}, 0.08f,
                                 Blend::Normal, 0.8f);
+  if (_undo->endStroke()) [self pushHistory:'p' layer:demoLayer];
 
   Brush green = _toolBrushes[0];
   green.color = Color{24, 168, 112, 255};
