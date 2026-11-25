@@ -84,6 +84,9 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 - (BOOL)layerHasMaskAtIndex:(int)index;
 - (void)toggleLayerMaskAtIndex:(int)index;
 - (BOOL)activeLayerLocked;
+- (int)brushPresetCount;
+- (NSString*)brushPresetNameAtIndex:(int)index;
+- (void)applyBrushPresetAtIndex:(int)index;
 
 - (void)undo;
 - (void)redo;

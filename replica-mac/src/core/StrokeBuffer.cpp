@@ -50,10 +50,10 @@ void StrokeBuffer::capture(TileCanvas& canvas, int tx, int ty, Tile& tile) {
 }
 
 RectI StrokeBuffer::dab(const TipProfile& tip, const Brush& brush, float x, float y, float radius,
-                        float roundness, float angle, float alpha) {
+                        float roundness, float angle, float alpha, uint32_t seed) {
   if (!canvas_ || radius <= 0.0f || alpha <= 0.0f) return RectI{};
 
-  float bound = radius * 1.05f + 1.0f;
+  float bound = radius * (brush.tip == TipShape::Square ? 1.42f : 1.05f) + 1.0f;
   RectI touched = RectI::fromBounds(static_cast<int>(std::floor(x - bound)),
                                     static_cast<int>(std::floor(y - bound)),
                                     static_cast<int>(std::ceil(x + bound)),
@@ -90,12 +90,13 @@ RectI StrokeBuffer::dab(const TipProfile& tip, const Brush& brush, float x, floa
         float dy = (ty * kTile + ly + 0.5f) - y;
         for (int lx = lx0; lx < lx1; ++lx) {
           float dx = (tx * kTile + lx + 0.5f) - x;
-          // Coordenadas locales de la elipse.
+          // Coordenadas locales de la punta, rotadas y con redondez.
           float ex = (dx * c + dy * s) / rr;
           float ey = -dx * s + dy * c;
-          float d = std::sqrt(ex * ex + ey * ey) / radius;
-          if (d >= 1.0f) continue;
-          float cov = tip.alpha(d) * alpha;
+          float ux = ex / radius;
+          float vy = ey / radius;
+          if (std::abs(ux) >= 1.0f || std::abs(vy) >= 1.0f) continue;
+          float cov = tipSample(tip, brush.tip, ux, vy, brush.tipTexture, seed) * alpha;
           if (cov <= 0.0008f) continue;
           size_t index = static_cast<size_t>(ly) * kTile + lx;
           uint8_t v = colormath::toByte(cov);

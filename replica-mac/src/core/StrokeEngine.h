@@ -14,6 +14,7 @@ class StrokeEngine {
  public:
   struct Dab {
     float x, y, radius, alpha, angle, roundness;
+    uint32_t seed;
   };
 
   void begin(TileCanvas& canvas, Brush brush, uint32_t seed);
@@ -33,7 +34,7 @@ class StrokeEngine {
   const Brush& brush() const { return brush_; }
 
  private:
-  void emit(float x, float y, float pressure, float tiltX, float tiltY, float distance);
+  void emit(float x, float y, float pressure, float tiltX, float tiltY, float distance, float speed);
   float direction_ = 0.0f;
   void rebuild(TileCanvas& canvas);
 
@@ -46,6 +47,8 @@ class StrokeEngine {
   float smoothPressure_ = 1.0f;
   float residual_ = 0;
   float totalLength_ = 0;
+  float smoothSpeed_ = 0.0f;
+  uint64_t lastTimeNs_ = 0;
   uint32_t seed_ = 0;
   uint32_t index_ = 0;
   bool active_ = false;

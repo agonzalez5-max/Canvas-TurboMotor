@@ -18,7 +18,7 @@ class StrokeBuffer {
   void begin(TileCanvas& canvas);
   // Acumula cobertura (máximo). Devuelve el rect tocado.
   RectI dab(const TipProfile& tip, const Brush& brush, float x, float y, float radius,
-            float roundness, float angle, float alpha);
+            float roundness, float angle, float alpha, uint32_t seed);
   // Aplica al lienzo las diferencias pendientes.
   void flush(TileCanvas& canvas, const Brush& brush);
   // Vuelca y libera.

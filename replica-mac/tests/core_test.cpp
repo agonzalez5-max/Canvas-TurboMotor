@@ -4,9 +4,11 @@
 #include <fstream>
 #include <iterator>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <vector>
 
+#include "core/BrushPresets.h"
 #include "core/CanvasRenderer.h"
 #include "core/Document.h"
 #include "core/DocumentHistory.h"
@@ -90,7 +92,7 @@ static void testUniformStroke() {
   StrokeBuffer buffer;
   buffer.begin(canvas);
   for (int i = 0; i < 90; ++i) {
-    buffer.dab(tip, b, 60.0f + i * 2.0f, 150.0f, 20.0f, 1.0f, 0.0f, b.alphaFor(1.0f));
+    buffer.dab(tip, b, 60.0f + i * 2.0f, 150.0f, 20.0f, 1.0f, 0.0f, b.alphaFor(1.0f), 7u);
   }
   buffer.flush(canvas, b);
   buffer.finish(canvas, b);
@@ -116,7 +118,7 @@ static void testEllipseTip() {
   tip.build(b.hardness);
   StrokeBuffer buffer;
   buffer.begin(canvas);
-  buffer.dab(tip, b, 120.0f, 120.0f, 40.0f, 0.3f, 0.0f, 1.0f);
+  buffer.dab(tip, b, 120.0f, 120.0f, 40.0f, 0.3f, 0.0f, 1.0f, 7u);
   buffer.finish(canvas, b);
 
   assert(canvas.get(130, 120).a > 20);
@@ -420,6 +422,139 @@ static Color blendPair(Blend mode, Color base, Color top) {
   return compositeTransparent(doc, 1, 1);
 }
 
+static void testCurveEval() {
+  Curve c;
+  assert(!c.active());
+  c.reset();
+  assert(c.active() && c.eval(0.0f) == 0.0f && c.eval(1.0f) == 1.0f);
+  c.setPoint(0, 0.0f, 1.0f);
+  c.setPoint(1, 0.5f, 0.25f);
+  c.setPoint(2, 1.0f, 0.9f);
+  assert(std::abs(c.eval(0.25f) - 0.625f) < 0.001f);
+  assert(std::abs(c.eval(0.75f) - 0.575f) < 0.001f);
+  assert(c.eval(-1.0f) == 1.0f && c.eval(2.0f) == 0.9f);
+  c.setPoint(3, 0.2f, 0.2f);  // reordena
+  assert(c.x(1) == 0.2f);
+}
+
+static void testBrushPresets() {
+  const auto& list = brushPresets();
+  assert(list.size() >= 7);
+  for (size_t i = 0; i < list.size(); ++i) {
+    const BrushPreset& p = list[i];
+    assert(p.id && p.name && p.brush.radius > 0.0f);
+    assert(brushPresetByIndex(static_cast<int>(i)) == &p);
+    assert(brushPresetById(p.id) == &p);
+    for (size_t j = 0; j < i; ++j) assert(std::strcmp(list[j].id, p.id) != 0);
+  }
+  assert(brushPresetById("borrador-duro")->brush.mode == Blend::Erase);
+  assert(brushPresetById("rociado")->brush.tip == TipShape::Spray);
+  assert(brushPresetById("no-existe") == nullptr);
+  assert(brushPresetByIndex(-1) == nullptr);
+}
+
+static void testBrushCurves() {
+  Brush b;
+  b.radius = 10.0f;
+  b.minRadius = 0.0f;
+  b.opacity = 0.8f;
+  b.pressureSize.set({{0.0f, 1.0f}, {1.0f, 0.0f}});
+  assert(std::abs(b.radiusFor(0.0f) - 10.0f) < 0.001f);
+  assert(std::abs(b.radiusFor(0.5f) - 5.0f) < 0.001f);
+  assert(b.radiusFor(1.0f) == 0.0f);
+
+  b.pressureOpacity.set({{0.0f, 0.2f}, {1.0f, 1.0f}});
+  assert(std::abs(b.alphaFor(0.0f) - 0.16f) < 0.001f);
+  assert(std::abs(b.alphaFor(1.0f) - 0.8f) < 0.001f);
+}
+
+static void testTipShapes() {
+  TipProfile tip;
+  tip.build(0.6f);
+  Brush b;
+  b.radius = 20.0f;
+  b.color = Color{255, 255, 255, 255};
+
+  auto stampArea = [&](TipShape shape, float texture, uint32_t seed) {
+    TileCanvas canvas(120, 120);
+    StrokeBuffer buffer;
+    buffer.begin(canvas);
+    b.tip = shape;
+    b.tipTexture = texture;
+    buffer.dab(tip, b, 60.0f, 60.0f, 20.0f, 1.0f, 0.0f, 1.0f, seed);
+    buffer.flush(canvas, b);
+    size_t count = 0;
+    for (int y = 0; y < 120; ++y)
+      for (int x = 0; x < 120; ++x) count += canvas.get(x, y).a > 0 ? 1 : 0;
+    return count;
+  };
+
+  size_t round = stampArea(TipShape::Round, 0.0f, 1);
+  size_t square = stampArea(TipShape::Square, 0.0f, 1);
+  size_t chalk = stampArea(TipShape::Chalk, 0.7f, 1);
+  size_t chalkAgain = stampArea(TipShape::Chalk, 0.7f, 1);
+  size_t spray = stampArea(TipShape::Spray, 0.7f, 1);
+  size_t sprayOther = stampArea(TipShape::Spray, 0.7f, 2);
+
+  assert(round > 900 && round < 1300);
+  assert(square > round);            // ocupa las esquinas del cuadro
+  assert(chalk < round);             // borde roto
+  assert(chalk == chalkAgain);       // misma semilla, mismo patrón
+  assert(spray < round);
+  assert(spray != sprayOther);
+}
+
+static void testVelocityDynamics() {
+  auto heightAt = [](bool fast) {
+    TileCanvas canvas(400, 200);
+    Brush b;
+    b.radius = 18.0f;
+    b.hardness = 1.0f;
+    b.spacing = 0.05f;
+    b.velocitySize = 0.85f;
+    StrokeEngine engine;
+    engine.begin(canvas, b, 9);
+    uint64_t t = 1;
+    for (int i = 0; i <= 40; ++i) {
+      StrokeSample s;
+      s.x = 40.0f + i * 8.0f;
+      s.y = 100.0f;
+      s.pressure = 1.0f;
+      s.timeNs = t;
+      t += fast ? 4'000'000ull : 40'000'000ull;
+      engine.feed(s);
+    }
+    engine.end(canvas);
+    int minY = 200, maxY = 0;
+    for (int y = 0; y < 200; ++y)
+      for (int x = 200; x < 260; ++x)
+        if (canvas.get(x, y).a > 0) { minY = std::min(minY, y); maxY = std::max(maxY, y); }
+    return maxY - minY;
+  };
+  assert(heightAt(true) < heightAt(false));
+}
+
+static void testScatterDeterministic() {
+  auto render = [](uint32_t seed) {
+    TileCanvas canvas(200, 200);
+    Brush b;
+    b.radius = 6.0f;
+    b.spacing = 0.2f;
+    b.scatter = 1.0f;
+    b.angleJitter = 0.8f;
+    StrokeEngine engine;
+    engine.begin(canvas, b, seed);
+    for (int i = 0; i < 60; ++i) engine.feedPoint(50.0f + i * 1.5f, 100.0f, 1.0f);
+    engine.end(canvas);
+    uint64_t h = 1469598103934665603ull;
+    for (int y = 0; y < 200; ++y)
+      for (int x = 0; x < 200; ++x) h = (h ^ canvas.get(x, y).a) * 1099511628211ull;
+    return h;
+  };
+  assert(render(5) == render(5));
+  assert(render(5) != render(6));
+}
+
 static void testBlendModes() {
   Color base{60, 120, 180, 255};
   Color white{255, 255, 255, 255};
@@ -644,6 +779,12 @@ int main() {
   testLayerMask();
   testDocumentHistory();
   testDuplicateLayer();
+  testCurveEval();
+  testBrushPresets();
+  testBrushCurves();
+  testTipShapes();
+  testVelocityDynamics();
+  testScatterDeterministic();
   testBlendModes();
   testEightLayersDeterministic();
   testHistoryCoalesce();

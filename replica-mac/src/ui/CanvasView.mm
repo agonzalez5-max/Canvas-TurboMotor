@@ -11,6 +11,7 @@
 #include "core/Brush.h"
 #include "core/CanvasRenderer.h"
 #include "core/Document.h"
+#include "core/BrushPresets.h"
 #include "core/DocumentHistory.h"
 #include "core/DocumentIO.h"
 #include "core/Shapes.h"
@@ -100,26 +101,10 @@ static NSColor* colorFromColor(Color c) {
     _queue = std::make_unique<SampleQueue>(8192);
     _engine = std::make_unique<StrokeEngine>();
 
-    Brush def;
-    def.color = Color{28, 86, 214, 255};
-    _toolBrushes[0] = def;
-
-    Brush pencil;
-    pencil.hardness = 0.98f;
-    pencil.spacing = 0.05f;
-    pencil.smoothing = 0.08f;
-    pencil.sizePressure = 0.25f;
-    pencil.opacityPressure = 0.0f;
-    pencil.minRadius = 0.3f;
-    pencil.color = def.color;
-    _toolBrushes[1] = pencil;
-
-    Brush eraser;
-    eraser.hardness = 0.75f;
-    eraser.spacing = 0.08f;
-    eraser.smoothing = 0.25f;
-    eraser.color = Color{0, 0, 0, 255};
-    _toolBrushes[2] = eraser;
+    if (const BrushPreset* preset = brushPresetById("pincel")) _toolBrushes[0] = preset->brush;
+    if (const BrushPreset* preset = brushPresetById("lapiz")) _toolBrushes[1] = preset->brush;
+    if (const BrushPreset* preset = brushPresetById("borrador-suave"))
+      _toolBrushes[2] = preset->brush;
 
     _brush = &_toolBrushes[0];
     _fillTolerance = 0.12;
@@ -374,6 +359,25 @@ static NSColor* colorFromColor(Color c) {
     [self pushHistory:'l' layer:nullptr];
     [self notify];
   }
+}
+
+- (int)brushPresetCount { return (int)brushPresets().size(); }
+
+- (NSString*)brushPresetNameAtIndex:(int)index {
+  const BrushPreset* preset = brushPresetByIndex(index);
+  return preset ? [NSString stringWithUTF8String:preset->name] : @"";
+}
+
+- (void)applyBrushPresetAtIndex:(int)index {
+  const BrushPreset* preset = brushPresetByIndex(index);
+  if (!preset || !_brush) return;
+  Brush b = preset->brush;
+  if (b.mode != Blend::Erase) b.color = _brush->color;
+  b.opacity = _brush->opacity;
+  *_brush = b;
+  if (self.onBrushChanged) self.onBrushChanged();
+  [self setNeedsDisplay:YES];
+  [self notify];
 }
 
 - (void)setTool:(CanvasTool)tool {
@@ -842,6 +846,10 @@ static NSColor* colorFromColor(Color c) {
   green.taperOut = 30;
   green.smoothing = 0.5f;
   green.angleFollowsDirection = true;
+  green.tip = TipShape::Chalk;
+  green.tipTexture = 0.6f;
+  green.angleJitter = 0.15f;
+  green.scatter = 0.06f;
   _undo->beginStroke(demoLayer->pixels());
   _engine->begin(demoLayer->pixels(), green, 43);
   for (int i = 0; i < 70; ++i) {
@@ -853,6 +861,36 @@ static NSColor* colorFromColor(Color c) {
   }
   _engine->end(demoLayer->pixels());
   if (_undo->endStroke()) [self pushHistory:'p' layer:demoLayer];
+
+  Brush spray = _toolBrushes[0];
+  spray.color = Color{214, 62, 168, 255};
+  spray.radius = 40;
+  spray.hardness = 0.35f;
+  spray.opacity = 0.85f;
+  spray.flow = 0.8f;
+  spray.spacing = 0.22f;
+  spray.tip = TipShape::Spray;
+  spray.tipTexture = 0.9f;
+  spray.scatter = 0.5f;
+  spray.taperIn = 20;
+  spray.taperOut = 20;
+  _undo->beginStroke(demoLayer->pixels());
+  _engine->begin(demoLayer->pixels(), spray, 44);
+  for (int i = 0; i < 55; ++i)
+    _engine->feedPoint(cx + 250 + i * 5.0f, cy + 260 + std::sin(i * 0.12f) * 45.0f, 1.0f);
+  _engine->end(demoLayer->pixels());
+  if (_undo->endStroke()) [self pushHistory:'p' layer:demoLayer];
+
+  if (const BrushPreset* eraserPreset = brushPresetById("borrador-duro")) {
+    Brush eraser = eraserPreset->brush;
+    eraser.radius = 16;
+    _undo->beginStroke(demoLayer->pixels());
+    _engine->begin(demoLayer->pixels(), eraser, 45);
+    for (int i = 0; i < 26; ++i)
+      _engine->feedPoint(cx - 430 + i * 11.0f, cy - 150 + i * 1.4f, 1.0f);
+    _engine->end(demoLayer->pixels());
+    if (_undo->endStroke()) [self pushHistory:'p' layer:demoLayer];
+  }
 
   [self setNeedsDisplay:YES];
   [self notify];

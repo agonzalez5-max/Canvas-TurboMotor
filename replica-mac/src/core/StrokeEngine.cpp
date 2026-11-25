@@ -17,12 +17,17 @@ void StrokeEngine::begin(TileCanvas& canvas, Brush brush, uint32_t seed) {
   active_ = true;
   dirty_ = false;
   started_ = false;
+  smoothSpeed_ = 0.0f;
+  lastTimeNs_ = 0;
 }
 
-void StrokeEngine::emit(float x, float y, float pressure, float tiltX, float tiltY, float distance) {
-  float radius = brush_.radiusFor(pressure);
-  float alpha = brush_.alphaFor(pressure) * std::max(0.02f, brush_.flow);
-  if (alpha <= 0.0005f) return;
+void StrokeEngine::emit(float x, float y, float pressure, float tiltX, float tiltY, float distance,
+                        float speed) {
+  float v = std::min(1.0f, std::max(0.0f, speed / 2000.0f));
+  float radius = brush_.radiusFor(pressure) * (1.0f - brush_.velocitySize * v);
+  float flowScale = brush_.pressureFlow.active() ? brush_.pressureFlow.eval(pressure) : 1.0f;
+  float alpha = brush_.alphaFor(pressure) * std::max(0.02f, brush_.flow) * flowScale;
+  if (alpha <= 0.0005f || radius <= 0.05f) return;
 
   float angle = brush_.angle + (brush_.angleFollowsDirection ? direction_ : 0.0f);
   float roundness = brush_.roundness;
@@ -34,22 +39,28 @@ void StrokeEngine::emit(float x, float y, float pressure, float tiltX, float til
     }
   }
 
-  if (brush_.jitter > 0.0f) {
-    uint32_t h = brushHash(seed_ ^ (index_ * 0x9e3779b9U));
-    float ox = ((h & 0xffff) / 65535.0f - 0.5f) * brush_.jitter * radius * 2.0f;
-    float oy = (((h >> 16) & 0xffff) / 65535.0f - 0.5f) * brush_.jitter * radius * 2.0f;
+  uint32_t h = brushHash(seed_ ^ (index_ * 0x9e3779b9U) ^ 0x51ed270bU);
+  float scatter = std::max(brush_.jitter, brush_.scatter);
+  if (scatter > 0.0f) {
+    float ox = ((h & 0xffff) / 65535.0f - 0.5f) * scatter * radius * 2.0f;
+    float oy = (((h >> 16) & 0xffff) / 65535.0f - 0.5f) * scatter * radius * 2.0f;
     x += ox;
     y += oy;
+  }
+  if (brush_.angleJitter > 0.0f) {
+    float j = (((h >> 8) & 0xffff) / 65535.0f - 0.5f) * 2.0f * brush_.angleJitter;
+    angle += j;
   }
 
   float taper = 1.0f;
   if (brush_.taperIn > 0.0f) taper = std::min(taper, std::max(0.05f, totalLength_ / brush_.taperIn));
 
   float taperRadius = 0.2f + 0.8f * taper;
-  dabs_.push_back(Dab{x, y, radius, alpha, angle, roundness});
+  uint32_t dabSeed = h;
+  dabs_.push_back(Dab{x, y, radius, alpha, angle, roundness, dabSeed});
   arc_.push_back(totalLength_);
   buffer_.dab(tip_, brush_, x, y, radius * taperRadius, roundness, angle,
-              alpha * std::max(0.02f, taper));
+              alpha * std::max(0.02f, taper), dabSeed);
   ++index_;
   totalLength_ += distance;
   dirty_ = true;
@@ -63,7 +74,7 @@ void StrokeEngine::feed(const StrokeSample& sample) {
     smoothX_ = sample.x;
     smoothY_ = sample.y;
     smoothPressure_ = sample.pressure;
-    emit(sample.x, sample.y, sample.pressure, sample.tiltX, sample.tiltY, 0.0f);
+    emit(sample.x, sample.y, sample.pressure, sample.tiltX, sample.tiltY, 0.0f, 0.0f);
     return;
   }
 
@@ -78,10 +89,18 @@ void StrokeEngine::feed(const StrokeSample& sample) {
   float dist = std::sqrt(dx * dx + dy * dy);
   if (dist <= 0.0f) return;
   direction_ = std::atan2(dy, dx);
+
+  uint64_t now = sample.timeNs ? sample.timeNs : lastTimeNs_ + 8333333ull;
+  double dt = lastTimeNs_ && now > lastTimeNs_ ? (now - lastTimeNs_) / 1e9 : 1.0 / 120.0;
+  lastTimeNs_ = now;
+  dt = std::max(0.002, std::min(0.05, dt));
+  smoothSpeed_ += (dist / static_cast<float>(dt) - smoothSpeed_) * 0.25f;
+
   residual_ += dist;
 
+  float speedScale = 1.0f + brush_.velocitySpacing * std::min(1.0f, smoothSpeed_ / 2000.0f);
   float spacing = brush_.spacingPx(brush_.radiusFor(smoothPressure_) *
-                                   std::max(0.25f, brush_.roundness));
+                                   std::max(0.25f, brush_.roundness)) * speedScale;
   int guard = 0;
   while (residual_ >= spacing && guard++ < 4096) {
     residual_ -= spacing;
@@ -89,7 +108,7 @@ void StrokeEngine::feed(const StrokeSample& sample) {
     // El remanente puede venir de tramos anteriores; se coloca en el tramo actual.
     t = std::max(0.0f, std::min(1.0f, t));
     float x = px + dx * t, y = py + dy * t;
-    emit(x, y, smoothPressure_, sample.tiltX, sample.tiltY, spacing);
+    emit(x, y, smoothPressure_, sample.tiltX, sample.tiltY, spacing, smoothSpeed_);
   }
   if (residual_ > spacing * 4.0f) residual_ = std::fmod(residual_, spacing);
 }
@@ -100,7 +119,7 @@ void StrokeEngine::feedPoint(float x, float y, float pressure) {
     started_ = true;
     smoothX_ = x;
     smoothY_ = y;
-    emit(x, y, pressure, 0.0f, 0.0f, 0.0f);
+    emit(x, y, pressure, 0.0f, 0.0f, 0.0f, 0.0f);
     return;
   }
   float dx = x - smoothX_, dy = y - smoothY_;
@@ -117,10 +136,11 @@ void StrokeEngine::feedPoint(float x, float y, float pressure) {
     residual_ -= spacing;
     float t = 1.0f - residual_ / dist;
     t = std::max(0.0f, std::min(1.0f, t));
-    emit(smoothX_ - dx * (1.0f - t), smoothY_ - dy * (1.0f - t), pressure, 0.0f, 0.0f, spacing);
+    emit(smoothX_ - dx * (1.0f - t), smoothY_ - dy * (1.0f - t), pressure, 0.0f, 0.0f, spacing,
+         0.0f);
   }
   if (residual_ > 0.0f) {
-    emit(x, y, pressure, 0.0f, 0.0f, residual_);
+    emit(x, y, pressure, 0.0f, 0.0f, residual_, 0.0f);
     residual_ = 0.0f;
   }
 }
@@ -139,7 +159,7 @@ void StrokeEngine::rebuild(TileCanvas& canvas) {
     if (brush_.taperIn > 0.0f) taper = std::min(taper, arc_[i] / brush_.taperIn);
     if (brush_.taperOut > 0.0f) taper = std::min(taper, (totalLength_ - arc_[i]) / brush_.taperOut);
     buffer_.dab(tip_, brush_, d.x, d.y, d.radius * (0.2f + 0.8f * taper), d.roundness,
-                d.angle, d.alpha * std::max(0.02f, taper));
+                d.angle, d.alpha * std::max(0.02f, taper), d.seed);
   }
 }
 

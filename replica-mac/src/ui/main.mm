@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #import "CanvasView.h"
+#include "core/BrushPresets.h"
 #include "core/Types.h"
 
 @interface FlippedView : NSView
@@ -480,6 +481,13 @@
   scroll.documentView = doc;
 
   [stack addArrangedSubview:[self label:@"PINCEL" size:10 mono:YES]];
+  NSPopUpButton* preset = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 220, 22) pullsDown:NO];
+  for (int i = 0; i < [self.canvas brushPresetCount]; ++i)
+    [preset addItemWithTitle:[self.canvas brushPresetNameAtIndex:i]];
+  preset.target = self;
+  preset.action = @selector(brushPresetChanged:);
+  [preset.widthAnchor constraintEqualToConstant:220].active = YES;
+  [stack addArrangedSubview:preset];
   [self addSliderRow:@"Tamaño" action:@selector(sizeChanged:) min:0.5 max:400 value:18 key:0 to:stack];
   [self addSliderRow:@"Dureza" action:@selector(hardnessChanged:) min:0 max:1 value:0.55 key:1 to:stack];
   [self addSliderRow:@"Opacidad" action:@selector(opacityChanged:) min:0.01 max:1 value:1 key:2 to:stack];
@@ -863,6 +871,11 @@
 }
 
 - (void)colorChanged:(NSColorWell*)sender { [self.canvas setColor:sender.color]; }
+- (void)brushPresetChanged:(NSPopUpButton*)sender {
+  [self.canvas applyBrushPresetAtIndex:(int)sender.indexOfSelectedItem];
+  [self syncControls];
+}
+
 - (void)quickSizeChanged:(NSSlider*)sender { [self.canvas setRadius:sender.doubleValue]; [self syncControls]; }
 - (void)sizeChanged:(NSSlider*)sender { [self.canvas setRadius:sender.doubleValue]; }
 - (void)hardnessChanged:(NSSlider*)sender { [self.canvas setHardness:sender.doubleValue]; }
