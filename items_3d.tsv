@@ -1,0 +1,2 @@
+0x10228bcf4	__int64 __fastcall sub(PW3DCameraInfo *this, void *a2, void *a3, int a4)	PW3DCameraInfo__ctor
+0x1022ae5d8	__int64 __fastcall sub(PW3DDessindollInfo *this, void *a2, void *a3, int a4)	PW3DDessindollInfo__ctor

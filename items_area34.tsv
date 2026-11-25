@@ -1,0 +1,6 @@
+0x1024af3cc	double __fastcall sub(PWBrushParameterEffector *this)	PWBrushParameterEffector__ctor
+0x1024a9000	__int64 __fastcall sub(PWBrushEffectorGraphData *this, void *a2, void *a3, int a4)	PWBrushEffectorGraphData__ctor
+0x1024abad4	double __fastcall sub(PWBrushHardnessEffect *this, int a2)	PWBrushHardnessEffect__ctor
+0x1024d3498	__int64 __fastcall sub(PWBrushWaterEdge *this)	PWBrushWaterEdge__ctor
+0x10247c14c	__int64 __fastcall sub(PWBrushBlur *this)	PWBrushBlur__ctor
+0x1024aa914	__int64 __fastcall sub(PWBrushFixedSpray *this, void *a2, void *a3, int a4)	PWBrushFixedSpray__ctor

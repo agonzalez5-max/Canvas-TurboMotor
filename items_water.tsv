@@ -1,0 +1,4 @@
+0x1024a4254	__int64 __fastcall sub(PWBrushDraw *this, __int64 a2, __int64 a3)	PWBrushDraw__WaterEdgeSetup
+0x1024a4470	__int64 __fastcall sub(PWBrushDraw *this, double *a2)	PWBrushDraw__WaterEdgeSample
+0x1024a4520	void __fastcall sub(PWBrushDraw *this, __int64 a2, __int64 a3, __int64 a4, __int64 a5, __int64 a6, void *a7)	PWBrushDraw__WaterEdgeSimulate
+0x1024a4b70	__int64 __fastcall sub(PWBrushDraw *this, __int64 a2, __int64 a3, __int64 a4, __int64 a5, __int64 a6, __int64 a7, unsigned int a8, unsigned int a9)	PWBrushDraw__WaterEdgeRender

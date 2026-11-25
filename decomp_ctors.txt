@@ -1,0 +1,4 @@
+PWBrushTrackingCollect_ctor	0x1028ee0d0
+PWBrushVelocityMeasure_ctor	0x1028f1fd8
+PWBrushTool_ctor	0x102888390
+PWBrushTrackingTool_ctor	0x1028eec00

@@ -1,0 +1,45 @@
+# Réplica ejecutable macOS — ingeniería inversa de CLIP STUDIO PAINT
+
+Proyecto **clean-room**: el pseudocódigo de IDA se usa como referencia; el código es propio.
+Este directorio contiene la auditoría del material ya existente, el plan por fases y el
+**esqueleto nativo ejecutable (M0)** que sirve de base.
+
+## Estado
+
+| Elemento | Estado |
+|---|---|
+| Auditoría del material previo | hecha — [`AUDITORIA.md`](AUDITORIA.md) |
+| Plan por fases con criterios de aceptación | hecho — [`PLAN.md`](PLAN.md) |
+| Arquitectura técnica y de build | hecha — [`ARQUITECTURA.md`](ARQUITECTURA.md) |
+| Presupuesto / calendario | hecho — [`PRESUPUESTO.md`](PRESUPUESTO.md) |
+| Decisiones cerradas (ADR) | [`docs/decisiones/`](docs/decisiones) |
+| F0 fundaciones (git, build, corpus, etapa) | hecha |
+| F1 captura y lienzo de 8000² con HUD | **en curso** — compila, pasa pruebas y arranca |
+
+## Compilar y ejecutar
+
+```bash
+cd replica-mac
+tools/bootstrap.sh   # comprueba entorno
+make                 # → build/ReplicaCSP.app (arm64, firma ad-hoc)
+make run             # abre la app
+make check           # pruebas del núcleo + smoke de arranque
+make perf            # presupuesto de estampado y undo
+```
+
+Controles: arrastrar dibuja · `B`/`E` pincel/borrador · `[` `]` tamaño · `r` rotar vista ·
+`⌘0` ajustar · `⌘1` tamaño real · `⌥` o espacio + arrastrar mueve · rueda = zoom · `⌘Z`/`⌘⇧Z`
+deshacer/rehacer · `⌘S` exportar PNG.
+
+Lienzo de 8000×8000 px con baldosas dispersas, HUD de latencia/eventos/memoria y captura de tableta
+(presión, inclinación, rotación). Límites de F1: una capa, sin GPU, sin guardar documento; el undo
+ya es por baldosa y no copia el lienzo completo.
+
+## Documentos
+
+1. [`AUDITORIA.md`](AUDITORIA.md) — qué hay, qué se puede reutilizar, qué falta y con qué calidad.
+2. [`PLAN.md`](PLAN.md) — fases, entregables, criterios medibles, riesgos y orden de ejecución.
+3. [`ARQUITECTURA.md`](ARQUITECTURA.md) — módulos, modelo de datos, Metal, formatos, build y distribución.
+4. [`PRESUPUESTO.md`](PRESUPUESTO.md) — esfuerzo por fase, hitos y definición de terminado.
+
+El material de análisis original sigue en el directorio padre (`REPORT.md`, `decomp_typed/`, etc.).

@@ -1,0 +1,6 @@
+0x103671574	__int64 __fastcall sub(PWElement *this, void *a2, void *a3, int a4)	PWElement__ctor
+0x1021250c0	__int64 __fastcall sub(PWModel *this)	PWModel__ctor
+0x103399f98	__int64 __fastcall sub(PWUndoModel *this, int a2)	PWUndoModel__ctor
+0x103202ee4	__int64 __fastcall sub(PWDoCommand *this)	PWDoCommand__ctor
+0x1021bb384	__int64 __fastcall sub(PWView *this)	PWView__ctor
+0x1020b5f8c	__int64 __fastcall sub(PWController *this)	PWController__ctor

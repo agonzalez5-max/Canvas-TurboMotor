@@ -1,0 +1,3 @@
+PWBrushComposite_ctor	0x1024854e0
+PWBrushPlot_ctor	0x1024b3ffc
+PWBrushDrawUnit_ctor	0x1024a57dc

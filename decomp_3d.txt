@@ -1,0 +1,2 @@
+PW3DCameraInfo_ctor	0x10228bcf4
+PW3DDessindollInfo_ctor	0x1022ae5d8

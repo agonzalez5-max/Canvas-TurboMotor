@@ -1,0 +1,7 @@
+PWBrushTool_vfunc2	0x102888750
+PWBrushTool_vfunc3	0x10288d650
+PWBrushTool_vfunc4	0x10288fa08
+PWBrushTrackingTool_vfunc2	0x1028eed5c
+PWBrushTrackingTool_vfunc3	0x1028ef000
+PWBrushTrackingTool_vfunc4	0x1028ef1d8
+PWBrushTrackingCollect_vfunc0	0x1028c8e70

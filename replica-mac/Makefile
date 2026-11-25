@@ -1,0 +1,56 @@
+# Réplica CSP — M0 (esqueleto nativo). Objetivo: `make run`.
+APP      := build/ReplicaCSP.app
+BIN      := $(APP)/Contents/MacOS/ReplicaCSP
+OBJDIR   := build/obj
+SRC_CPP  := $(shell find src/core -name '*.cpp')
+SRC_MM   := $(shell find src/ui -name '*.mm')
+OBJ      := $(patsubst src/%.cpp,$(OBJDIR)/%.o,$(SRC_CPP)) $(patsubst src/%.mm,$(OBJDIR)/%.o,$(SRC_MM))
+ARCHS    ?= -arch arm64
+CXXFLAGS := -std=c++17 -O2 -g -Wall -Wextra -Wno-unused-parameter -Isrc
+OBJCFLAGS:= -fobjc-arc -fmodules
+LDFLAGS  := -framework Cocoa -framework QuartzCore -framework UniformTypeIdentifiers
+SIGN_ID  ?= -
+
+.PHONY: all app run clean check test perf
+
+all: app
+
+app: $(BIN)
+
+$(BIN): $(OBJ) resources/Info.plist
+	@mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
+	cp resources/Info.plist $(APP)/Contents/Info.plist
+	$(CXX) $(ARCHS) $(OBJ) -o $@ $(LDFLAGS)
+	codesign --force --options runtime --sign "$(SIGN_ID)" $(APP)
+	@echo "listo: $(APP)"
+
+$(OBJDIR)/%.o: src/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(ARCHS) $(CXXFLAGS) -c $< -o $@
+
+$(OBJDIR)/%.o: src/%.mm
+	@mkdir -p $(dir $@)
+	$(CXX) $(ARCHS) $(CXXFLAGS) $(OBJCFLAGS) -c $< -o $@
+
+run: app
+	open $(APP)
+
+check: app test
+	tests/smoke.sh
+
+test: build/core_test
+	./build/core_test
+
+build/core_test: tests/core_test.cpp $(filter-out %main.o,$(OBJ))
+	@mkdir -p build
+	$(CXX) $(ARCHS) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
+
+perf: build/perf_stamp
+	./build/perf_stamp
+
+build/perf_stamp: tests/perf_stamp.cpp $(filter-out %main.o,$(OBJ))
+	@mkdir -p build
+	$(CXX) $(ARCHS) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
+
+clean:
+	rm -rf build

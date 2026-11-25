@@ -1,0 +1,6 @@
+PWBrushParameterEffector_ctor	0x1024af3cc
+PWBrushEffectorGraphData_ctor	0x1024a9000
+PWBrushHardnessEffect_ctor	0x1024abad4
+PWBrushWaterEdge_ctor	0x1024d3498
+PWBrushBlur_ctor	0x10247c14c
+PWBrushFixedSpray_ctor	0x1024aa914
