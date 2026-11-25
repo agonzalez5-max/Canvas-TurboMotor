@@ -11,7 +11,7 @@ OBJCFLAGS:= -fobjc-arc -fmodules
 LDFLAGS  := -framework Cocoa -framework QuartzCore -framework UniformTypeIdentifiers -lz
 SIGN_ID  ?= -
 
-.PHONY: all app run clean check test perf selftest bench
+.PHONY: all app run clean check test perf selftest bench gate
 
 all: app
 
@@ -54,6 +54,13 @@ selftest: app
 bench: build/bench_strokes
 	./build/bench_strokes
 	sips -s format png build/bench_strokes.ppm --out build/bench_strokes.png >/dev/null
+
+gate: build/gate_stroke
+	./build/gate_stroke
+	sips -s format png build/gate_stroke.ppm --out build/gate_stroke.png >/dev/null
+
+build/gate_stroke: tests/gate_stroke.cpp $(filter-out %main.o,$(OBJ))
+	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDFLAGS)
 
 build/bench_strokes: tests/bench_strokes.cpp $(filter-out %main.o,$(OBJ))
 	@mkdir -p build

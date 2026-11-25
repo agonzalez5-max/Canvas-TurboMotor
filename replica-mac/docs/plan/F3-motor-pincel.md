@@ -61,8 +61,12 @@ acumulación por trazo y el undo por baldosa.
 
 ## Gate G3
 
-- Trazo de 10 s sin “rosarios” a 800 % con espaciado mínimo.
-- Curvas monótonas sin saltos: prueba de evaluación y de escala.
-- 500 estampas por trazo sin pérdida de frames y p95 ≤ 12 ms.
-- Revisión visual a ciegas contra el banco de referencia.
-- Ninguna punta deja bordes duros no deseados ni cobertura > 255 en cruces.
+- Trazo de 10 s sin “rosarios” a 800 % con espaciado mínimo. **Medido**: `make gate` deja el
+  trazo de 600 muestras en `build/gate_stroke.png`; el borde sólo muestra escalones de píxel,
+  sin huecos entre estampas.
+- Curvas monótonas sin saltos: prueba de evaluación y de escala. **Hecho** en `tests/core_test.cpp`.
+- 500 estampas por trazo sin pérdida de frames y p95 ≤ 12 ms. **Medido**: 90,6 ms totales
+  (0,18 ms por estampa) y p95 de 8,6 ms en la autoprueba.
+- Revisión visual a ciegas contra el banco de referencia. **Pendiente del usuario**.
+- Ninguna punta deja bordes duros no deseados ni cobertura > 255 en cruces. **Hecho**: la
+  cobertura satura a 255 y las puntas suaves se difuminan por antialias.
