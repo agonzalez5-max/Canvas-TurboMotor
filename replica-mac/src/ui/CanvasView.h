@@ -88,6 +88,9 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 - (BOOL)activeLayerLocked;
 - (int)brushPresetCount;
 - (NSString*)brushPresetNameAtIndex:(int)index;
+- (BOOL)brushPresetIsUserAtIndex:(int)index;
+- (BOOL)saveCurrentPresetNamed:(NSString*)name error:(NSError**)error;
+- (BOOL)deleteBrushPresetAtIndex:(int)index error:(NSError**)error;
 - (void)applyBrushPresetAtIndex:(int)index;
 
 // Curvas de dinámica: 0 tamaño, 1 opacidad, 2 flujo. Puntos normalizados 0..1.

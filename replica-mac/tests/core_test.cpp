@@ -443,10 +443,10 @@ static void testBrushPresets() {
   assert(list.size() >= 9);
   for (size_t i = 0; i < list.size(); ++i) {
     const BrushPreset& p = list[i];
-    assert(p.id && p.name && p.brush.radius > 0.0f);
+    assert(!p.id.empty() && !p.name.empty() && p.brush.radius > 0.0f);
     assert(brushPresetByIndex(static_cast<int>(i)) == &p);
     assert(brushPresetById(p.id) == &p);
-    for (size_t j = 0; j < i; ++j) assert(std::strcmp(list[j].id, p.id) != 0);
+    for (size_t j = 0; j < i; ++j) assert(list[j].id != p.id);
   }
   assert(brushPresetById("borrador-duro")->brush.mode == Blend::Erase);
   assert(brushPresetById("rociado")->brush.tip == TipShape::Spray);
@@ -590,6 +590,78 @@ static void testAirbrushBuildup() {
   };
   assert(alphaAfterIdle(false) < 40);
   assert(alphaAfterIdle(true) > 180);
+}
+
+static void testBrushSerialization() {
+  Brush b = brushPresetById("acuarela")->brush;
+  b.pressureSize.set({{0.0f, 0.1f}, {0.4f, 0.9f}, {1.0f, 0.2f}});
+  std::string text = serializeBrush(b);
+  Brush copy;
+  assert(deserializeBrush(text, &copy));
+  assert(std::abs(copy.radius - b.radius) < 0.001f);
+  assert(copy.mode == b.mode && copy.tip == b.tip);
+  assert(std::abs(copy.wetness - b.wetness) < 0.001f);
+  assert(std::abs(copy.grain - b.grain) < 0.001f);
+  assert(copy.pressureSize.count() == 3);
+  assert(std::abs(copy.pressureSize.y(1) - 0.9f) < 0.001f);
+  assert(copy.color.r == b.color.r && copy.color.a == 255);
+
+  Brush clamped;
+  assert(deserializeBrush("radius 100000\nhardness 5\nspacing 0\nmode 9\ntip -3\n", &clamped));
+  assert(clamped.radius == 4000.0f && clamped.hardness == 1.0f);
+  assert(clamped.spacing >= 0.01f && clamped.mode == Blend::Smudge && (int)clamped.tip == 0);
+  assert(!deserializeBrush("", &clamped));
+
+  Brush partial;
+  assert(deserializeBrush("radius 12.5\ncomentario 3\n", &partial));
+  assert(std::abs(partial.radius - 12.5f) < 0.001f);
+}
+
+static void testPresetStore() {
+  std::string path = "build/test_presets.txt";
+  std::remove(path.c_str());
+  BrushPresetStore store(path);
+  std::string error;
+  assert(store.load(&error));
+  assert(store.user().empty());
+
+  Brush b = brushPresetById("tiza")->brush;
+  b.radius = 44.0f;
+  int index = store.add("Mi tiza", b);
+  assert(index == 0 && store.user().size() == 1);
+  assert(store.user()[0].id == "u1" && store.user()[0].user);
+  assert(store.findUser("u1") != nullptr);
+  assert(store.add("Otra", b) == 1);
+  assert(store.user()[1].id == "u2");
+  assert(store.all().size() == brushPresets().size() + 2);
+  assert(store.save(&error));
+
+  BrushPresetStore loaded(path);
+  assert(loaded.load(&error));
+  assert(loaded.user().size() == 2);
+  assert(loaded.user()[0].name == "Mi tiza");
+  assert(std::abs(loaded.user()[0].brush.radius - 44.0f) < 0.001f);
+  assert(loaded.user()[0].brush.tip == TipShape::Chalk);
+  assert(loaded.all().back()->user);
+
+  assert(loaded.removeAt(0));
+  assert(loaded.user().size() == 1);
+  assert(!loaded.removeAt(5));
+  assert(loaded.save(&error));
+
+  BrushPresetStore empty(path + ".vacio");
+  assert(empty.load(&error));
+  assert(empty.user().empty());
+  assert(empty.all().size() == brushPresets().size());
+
+  // Límite duro de presets.
+  BrushPresetStore full(path + ".lleno");
+  full.load(nullptr);
+  for (size_t i = 0; i < BrushPresetStore::kMax; ++i) assert(full.add("p", b) >= 0);
+  assert(full.add("extra", b) == -1);
+  std::remove(path.c_str());
+  std::remove((path + ".vacio").c_str());
+  std::remove((path + ".lleno").c_str());
 }
 
 static void testBrushCurves() {
@@ -925,6 +997,8 @@ int main() {
   testStabilizeHysteresis();
   testSmudgeDragsColor();
   testAirbrushBuildup();
+  testBrushSerialization();
+  testPresetStore();
   testBrushCurves();
   testTipShapes();
   testVelocityDynamics();

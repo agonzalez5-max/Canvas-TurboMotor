@@ -20,6 +20,8 @@ Estado: **en curso** · 2026-11-25 · Presupuesto de gate en [`PLAN.md`](../../P
   documento y modulado por `Brush.grain` (tiza, acuarela y lápiz).
 - Histéresis del estabilizador: banda proporcional a `stabilizeHold` que frena los
   micro-movimientos sin recortar los trazos rápidos.
+- Presets propios: serialización estable, límite de 64, guardado en
+  `~/Library/Application Support/ReplicaCSP/pinceles.txt`, botones Guardar/Eliminar y marca ★.
 - Banco comparativo `make bench` (rejilla PPM→PNG con un trazo por preset y presión variable).
 
 ## Pendiente
@@ -27,7 +29,7 @@ Estado: **en curso** · 2026-11-25 · Presupuesto de gate en [`PLAN.md`](../../P
 - Texturas importadas por el usuario sobre el atlas (hoy el grano es procedural).
 - Remate independiente del tamaño y control de presión por curva en el banco.
 - Banco de referencia real y revisión visual a ciegas del gate G3.
-- Presets guardables por el usuario y persistencia en el documento.
+- Renombrar y reordenar presets propios; exportarlos dentro de un `.crea` o `.pinceles`.
 
 ## Motivo
 

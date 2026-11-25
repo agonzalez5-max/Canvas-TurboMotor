@@ -138,6 +138,8 @@
 @property(nonatomic, strong) NSButton* followButton;
 @property(nonatomic, strong) CurveEditor* curveEditor;
 @property(nonatomic, strong) NSSegmentedControl* curvePick;
+@property(nonatomic, strong) NSPopUpButton* presetPopup;
+@property(nonatomic, strong) NSButton* presetDelete;
 @property(nonatomic) BOOL syncingCurves;
 @property(nonatomic, strong) NSStackView* layerList;
 @property(nonatomic, strong) NSTimer* autosaveTimer;
@@ -486,12 +488,24 @@
 
   [stack addArrangedSubview:[self label:@"PINCEL" size:10 mono:YES]];
   NSPopUpButton* preset = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 220, 22) pullsDown:NO];
-  for (int i = 0; i < [self.canvas brushPresetCount]; ++i)
-    [preset addItemWithTitle:[self.canvas brushPresetNameAtIndex:i]];
   preset.target = self;
   preset.action = @selector(brushPresetChanged:);
   [preset.widthAnchor constraintEqualToConstant:220].active = YES;
+  self.presetPopup = preset;
   [stack addArrangedSubview:preset];
+
+  NSStackView* presetRow = [[NSStackView alloc] init];
+  presetRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+  presetRow.spacing = 6;
+  NSButton* savePreset = [self textButton:@"Guardar…" action:@selector(savePreset:)];
+  savePreset.font = [NSFont systemFontOfSize:11];
+  NSButton* deletePreset = [self textButton:@"Eliminar" action:@selector(deletePreset:)];
+  deletePreset.font = [NSFont systemFontOfSize:11];
+  self.presetDelete = deletePreset;
+  [presetRow addArrangedSubview:savePreset];
+  [presetRow addArrangedSubview:deletePreset];
+  [stack addArrangedSubview:presetRow];
+  [self reloadPresets];
   [self addSliderRow:@"Tamaño" action:@selector(sizeChanged:) min:0.5 max:400 value:18 key:0 to:stack];
   [self addSliderRow:@"Dureza" action:@selector(hardnessChanged:) min:0 max:1 value:0.55 key:1 to:stack];
   [self addSliderRow:@"Opacidad" action:@selector(opacityChanged:) min:0.01 max:1 value:1 key:2 to:stack];
@@ -930,9 +944,63 @@
 }
 
 - (void)colorChanged:(NSColorWell*)sender { [self.canvas setColor:sender.color]; }
+- (void)reloadPresets {
+  if (!self.presetPopup) return;
+  int selected = (int)self.presetPopup.indexOfSelectedItem;
+  [self.presetPopup removeAllItems];
+  for (int i = 0; i < [self.canvas brushPresetCount]; ++i) {
+    NSString* name = [self.canvas brushPresetNameAtIndex:i];
+    if ([self.canvas brushPresetIsUserAtIndex:i]) name = [@"★ " stringByAppendingString:name];
+    [self.presetPopup addItemWithTitle:name];
+  }
+  if (selected >= 0 && selected < [self.canvas brushPresetCount])
+    [self.presetPopup selectItemAtIndex:selected];
+  [self syncPresetButtons];
+}
+
+- (void)syncPresetButtons {
+  self.presetDelete.enabled =
+      [self.canvas brushPresetIsUserAtIndex:(int)self.presetPopup.indexOfSelectedItem];
+}
+
 - (void)brushPresetChanged:(NSPopUpButton*)sender {
   [self.canvas applyBrushPresetAtIndex:(int)sender.indexOfSelectedItem];
+  [self syncPresetButtons];
   [self syncControls];
+}
+
+- (void)savePreset:(id)sender {
+  (void)sender;
+  NSAlert* alert = [[NSAlert alloc] init];
+  alert.messageText = @"Guardar pincel";
+  alert.informativeText = @"Se guarda con los ajustes actuales.";
+  [alert addButtonWithTitle:@"Guardar"];
+  [alert addButtonWithTitle:@"Cancelar"];
+  NSTextField* field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 240, 22)];
+  field.stringValue = @"Mi pincel";
+  alert.accessoryView = field;
+  [alert beginSheetModalForWindow:self.window
+                completionHandler:^(NSModalResponse response) {
+                  if (response != NSAlertFirstButtonReturn) return;
+                  NSError* error = nil;
+                  if (![self.canvas saveCurrentPresetNamed:field.stringValue error:&error]) {
+                    [self.window presentError:error];
+                    return;
+                  }
+                  [self reloadPresets];
+                  [self.presetPopup selectItemAtIndex:[self.canvas brushPresetCount] - 1];
+                  [self syncPresetButtons];
+                }];
+}
+
+- (void)deletePreset:(id)sender {
+  (void)sender;
+  int index = (int)self.presetPopup.indexOfSelectedItem;
+  NSError* error = nil;
+  if (![self.canvas deleteBrushPresetAtIndex:index error:&error]) return;
+  [self reloadPresets];
+  [self.presetPopup selectItemAtIndex:0];
+  [self syncPresetButtons];
 }
 
 - (void)quickSizeChanged:(NSSlider*)sender { [self.canvas setRadius:sender.doubleValue]; [self syncControls]; }

@@ -53,6 +53,7 @@ static NSColor* colorFromColor(Color c) {
   std::vector<Layer*> _redoPixelLayers;
   std::unique_ptr<SampleQueue> _queue;
   std::unique_ptr<StrokeEngine> _engine;
+  std::unique_ptr<BrushPresetStore> _presetStore;
   Brush _toolBrushes[3];
   CGFloat _fillTolerance;
   Brush* _brush;
@@ -101,6 +102,8 @@ static NSColor* colorFromColor(Color c) {
     _queue = std::make_unique<SampleQueue>(8192);
     _engine = std::make_unique<StrokeEngine>();
 
+    _presetStore = std::make_unique<BrushPresetStore>();
+    _presetStore->load(nullptr);
     if (const BrushPreset* preset = brushPresetById("pincel")) _toolBrushes[0] = preset->brush;
     if (const BrushPreset* preset = brushPresetById("lapiz")) _toolBrushes[1] = preset->brush;
     if (const BrushPreset* preset = brushPresetById("borrador-suave"))
@@ -361,16 +364,54 @@ static NSColor* colorFromColor(Color c) {
   }
 }
 
-- (int)brushPresetCount { return (int)brushPresets().size(); }
+- (int)brushPresetCount { return (int)_presetStore->all().size(); }
 
 - (NSString*)brushPresetNameAtIndex:(int)index {
-  const BrushPreset* preset = brushPresetByIndex(index);
-  return preset ? [NSString stringWithUTF8String:preset->name] : @"";
+  auto list = _presetStore->all();
+  if (index < 0 || index >= (int)list.size()) return @"";
+  return [NSString stringWithUTF8String:list[(size_t)index]->name.c_str()];
+}
+
+- (BOOL)brushPresetIsUserAtIndex:(int)index {
+  auto list = _presetStore->all();
+  if (index < 0 || index >= (int)list.size()) return NO;
+  return list[(size_t)index]->user ? YES : NO;
+}
+
+- (BOOL)saveCurrentPresetNamed:(NSString*)name error:(NSError**)error {
+  if (!_brush) return NO;
+  int index = _presetStore->add(name.UTF8String ?: "", *_brush);
+  if (index < 0) {
+    if (error) *error = [NSError errorWithDomain:@"ReplicaCSP" code:6
+                                          userInfo:@{NSLocalizedDescriptionKey :
+                                                         @"Llegaste al máximo de pinceles guardados."}];
+    return NO;
+  }
+  std::string message;
+  if (!_presetStore->save(&message)) {
+    _presetStore->removeAt((size_t)index);
+    if (error) *error = [NSError errorWithDomain:@"ReplicaCSP" code:7
+                                          userInfo:@{NSLocalizedDescriptionKey :
+                                                         [NSString stringWithUTF8String:message.c_str()]}];
+    return NO;
+  }
+  return YES;
+}
+
+- (BOOL)deleteBrushPresetAtIndex:(int)index error:(NSError**)error {
+  (void)error;
+  auto list = _presetStore->all();
+  if (index < 0 || index >= (int)list.size() || !list[(size_t)index]->user) return NO;
+  size_t userIndex = (size_t)index - brushPresets().size();
+  if (!_presetStore->removeAt(userIndex)) return NO;
+  _presetStore->save(nullptr);
+  return YES;
 }
 
 - (void)applyBrushPresetAtIndex:(int)index {
-  const BrushPreset* preset = brushPresetByIndex(index);
-  if (!preset || !_brush) return;
+  auto list = _presetStore->all();
+  if (index < 0 || index >= (int)list.size() || !_brush) return;
+  const BrushPreset* preset = list[(size_t)index];
   Brush b = preset->brush;
   if (b.mode == Blend::Erase || b.mode == Blend::Smudge) b.color = _brush->color;
   b.opacity = _brush->opacity;
