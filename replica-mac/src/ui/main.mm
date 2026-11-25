@@ -617,19 +617,24 @@
   int active = [self.canvas activeLayerIndex];
   for (int i = count - 1; i >= 0; --i) {
     NSStackView* row = [[NSStackView alloc] init];
-    row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    row.spacing = 4;
+    row.orientation = NSUserInterfaceLayoutOrientationVertical;
+    row.alignment = NSLayoutAttributeLeading;
+    row.spacing = 1;
     row.wantsLayer = YES;
     row.layer.cornerRadius = 4;
     row.layer.backgroundColor = (i == active ? [NSColor colorWithWhite:0.30 alpha:1.0]
                                              : [NSColor clearColor]).CGColor;
     row.edgeInsets = NSEdgeInsetsMake(2, 4, 2, 4);
 
+    NSStackView* top = [[NSStackView alloc] init];
+    top.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    top.spacing = 4;
+    top.alignment = NSLayoutAttributeCenterY;
     NSButton* eye = [NSButton checkboxWithTitle:@"" target:self action:@selector(layerVisibility:)];
     eye.tag = i;
     eye.state = [self.canvas layerVisibleAtIndex:i] ? NSControlStateValueOn : NSControlStateValueOff;
     [eye.widthAnchor constraintEqualToConstant:16].active = YES;
-    [row addArrangedSubview:eye];
+    [top addArrangedSubview:eye];
 
     NSTextField* name = [NSTextField textFieldWithString:[self.canvas layerNameAtIndex:i]];
     name.tag = i;
@@ -638,8 +643,30 @@
     name.font = [NSFont systemFontOfSize:11];
     name.target = self;
     name.action = @selector(layerName:);
-    [name.widthAnchor constraintEqualToConstant:96].active = YES;
-    [row addArrangedSubview:name];
+    [name.widthAnchor constraintGreaterThanOrEqualToConstant:130].active = YES;
+    [top addArrangedSubview:name];
+    NSButton* pick = [NSButton buttonWithTitle:@"⬚" target:self action:@selector(selectLayer:)];
+    pick.tag = i;
+    pick.bordered = NO;
+    pick.toolTip = @"Seleccionar capa";
+    [top addArrangedSubview:pick];
+    [row addArrangedSubview:top];
+
+    NSStackView* bottom = [[NSStackView alloc] init];
+    bottom.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    bottom.spacing = 4;
+    bottom.alignment = NSLayoutAttributeCenterY;
+
+    NSPopUpButton* blend = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 86, 20) pullsDown:NO];
+    [blend addItemsWithTitles:@[@"Normal", @"Multiplicar", @"Trama", @"Borrar", @"Gris"]];
+    [blend selectItemAtIndex:[self.canvas layerBlendAtIndex:i]];
+    blend.tag = i;
+    blend.target = self;
+    blend.action = @selector(layerBlend:);
+    blend.controlSize = NSControlSizeMini;
+    blend.font = [NSFont systemFontOfSize:10];
+    [blend.widthAnchor constraintEqualToConstant:86].active = YES;
+    [bottom addArrangedSubview:blend];
 
     NSSlider* opacity = [NSSlider sliderWithValue:[self.canvas layerOpacityAtIndex:i]
                                          minValue:0.05
@@ -648,13 +675,15 @@
                                            action:@selector(layerOpacity:)];
     opacity.tag = i;
     opacity.controlSize = NSControlSizeMini;
-    [opacity.widthAnchor constraintEqualToConstant:70].active = YES;
-    [row addArrangedSubview:opacity];
+    [opacity.widthAnchor constraintEqualToConstant:62].active = YES;
+    [bottom addArrangedSubview:opacity];
 
-    NSButton* pick = [NSButton buttonWithTitle:@"" target:self action:@selector(selectLayer:)];
-    pick.tag = i;
-    pick.bordered = NO;
-    [row addArrangedSubview:pick];
+    NSButton* mask = [NSButton checkboxWithTitle:@"◐" target:self action:@selector(layerMask:)];
+    mask.tag = i;
+    mask.state = [self.canvas layerHasMaskAtIndex:i] ? NSControlStateValueOn : NSControlStateValueOff;
+    mask.font = [NSFont systemFontOfSize:11];
+    [bottom addArrangedSubview:mask];
+    [row addArrangedSubview:bottom];
     [row.widthAnchor constraintEqualToConstant:214].active = YES;
 
     [self.layerList addArrangedSubview:row];
@@ -671,12 +700,32 @@
   [self reloadLayers];
 }
 
+- (void)layerBlend:(NSPopUpButton*)sender {
+  [self.canvas setLayerBlend:(int)sender.indexOfSelectedItem atIndex:(int)sender.tag];
+}
+
+- (void)layerMask:(NSButton*)sender {
+  [self.canvas toggleLayerMaskAtIndex:(int)sender.tag];
+  [self reloadLayers];
+}
+
 - (void)layerOpacity:(NSSlider*)sender {
   [self.canvas setLayerOpacity:sender.doubleValue atIndex:(int)sender.tag];
 }
 
 - (void)selectLayer:(NSButton*)sender {
   [self.canvas selectLayer:(int)sender.tag];
+  [self reloadLayers];
+}
+
+- (void)toggleActiveLayerMask:(id)sender {
+  (void)sender;
+  [self.canvas toggleLayerMaskAtIndex:[self.canvas activeLayerIndex]];
+  [self reloadLayers];
+}
+
+- (void)setActiveBlend:(NSMenuItem*)sender {
+  [self.canvas setLayerBlend:(int)sender.tag atIndex:[self.canvas activeLayerIndex]];
   [self reloadLayers];
 }
 
@@ -734,6 +783,21 @@
   [layerMenu addItem:[NSMenuItem separatorItem]];
   [layerMenu addItemWithTitle:@"Subir capa" action:@selector(raiseLayer:) keyEquivalent:@""];
   [layerMenu addItemWithTitle:@"Bajar capa" action:@selector(lowerLayer:) keyEquivalent:@""];
+  [layerMenu addItem:[NSMenuItem separatorItem]];
+  [layerMenu addItemWithTitle:@"Máscara de capa" action:@selector(toggleActiveLayerMask:) keyEquivalent:@""];
+
+  NSMenu* blendMenu = [NSMenu new];
+  NSArray* blendNames = @[@"Normal", @"Multiplicar", @"Trama", @"Borrar", @"Escala de grises"];
+  for (NSUInteger i = 0; i < blendNames.count; ++i) {
+    NSMenuItem* item = [blendMenu addItemWithTitle:blendNames[i]
+                                           action:@selector(setActiveBlend:)
+                                    keyEquivalent:@""];
+    item.tag = (NSInteger)i;
+  }
+  NSMenuItem* blendItem = [layerMenu addItemWithTitle:@"Modo de mezcla"
+                                               action:nil
+                                        keyEquivalent:@""];
+  blendItem.submenu = blendMenu;
   layerItem.submenu = layerMenu;
 
   NSMenuItem* viewItem = [NSMenuItem new];
@@ -835,15 +899,22 @@
 - (void)askCanvasSize:(BOOL)replace {
   NSAlert* alert = [[NSAlert alloc] init];
   alert.messageText = replace ? @"Nuevo lienzo" : @"Redimensionar lienzo";
-  alert.informativeText = @"Tamaño en píxeles.";
-  [alert addButtonWithTitle:@"Aceptar"];
+  alert.informativeText = @"Tamaño en píxeles (16–8000). Redimensionar no borra el contenido.";
+  [alert addButtonWithTitle:replace ? @"Crear" : @"Aplicar"];
   [alert addButtonWithTitle:@"Cancelar"];
 
-  NSView* accessory = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 220, 28)];
+  NSView* accessory = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 240, 44)];
+  NSTextField* wl = [NSTextField labelWithString:@"Ancho"];
+  NSTextField* hl = [NSTextField labelWithString:@"Alto"];
+  wl.font = hl.font = [NSFont systemFontOfSize:10];
+  wl.frame = NSMakeRect(0, 24, 90, 16);
+  hl.frame = NSMakeRect(126, 24, 90, 16);
   NSTextField* w = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 90, 24)];
-  NSTextField* h = [[NSTextField alloc] initWithFrame:NSMakeRect(120, 0, 90, 24)];
-  w.stringValue = [NSString stringWithFormat:@"%d", self.canvas.canvasWidth];
-  h.stringValue = [NSString stringWithFormat:@"%d", self.canvas.canvasHeight];
+  NSTextField* h = [[NSTextField alloc] initWithFrame:NSMakeRect(126, 0, 90, 24)];
+  w.stringValue = [NSString stringWithFormat:@"%d", replace ? 2400 : self.canvas.canvasWidth];
+  h.stringValue = [NSString stringWithFormat:@"%d", replace ? 1800 : self.canvas.canvasHeight];
+  [accessory addSubview:wl];
+  [accessory addSubview:hl];
   [accessory addSubview:w];
   [accessory addSubview:h];
   alert.accessoryView = accessory;
@@ -851,10 +922,11 @@
   [alert beginSheetModalForWindow:self.window
                 completionHandler:^(NSModalResponse response) {
                   if (response != NSModalResponseOK) return;
-                  int width = std::max(16, w.intValue);
-                  int height = std::max(16, h.intValue);
+                  int width = std::min(8000, std::max(16, w.intValue));
+                  int height = std::min(8000, std::max(16, h.intValue));
                   if (replace) {
                     [self.canvas newCanvasWithWidth:width height:height];
+                    [self reloadLayers];
                   } else {
                     [self.canvas resizeCanvasToWidth:width height:height];
                   }
@@ -864,27 +936,7 @@
 
 - (void)newCanvas:(id)sender {
   (void)sender;
-  NSAlert* alert = [[NSAlert alloc] init];
-  alert.messageText = @"Nuevo lienzo";
-  alert.informativeText = @"Se descarta el contenido actual.";
-  [alert addButtonWithTitle:@"Crear"];
-  [alert addButtonWithTitle:@"Cancelar"];
-  NSView* accessory = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 220, 28)];
-  NSTextField* w = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 90, 24)];
-  NSTextField* h = [[NSTextField alloc] initWithFrame:NSMakeRect(120, 0, 90, 24)];
-  w.stringValue = @"2400";
-  h.stringValue = @"1800";
-  [accessory addSubview:w];
-  [accessory addSubview:h];
-  alert.accessoryView = accessory;
-  [alert beginSheetModalForWindow:self.window
-                completionHandler:^(NSModalResponse response) {
-                  if (response != NSModalResponseOK) return;
-                  [self.canvas newCanvasWithWidth:std::max(16, w.intValue)
-                                           height:std::max(16, h.intValue)];
-                  [self reloadLayers];
-                  [self syncControls];
-                }];
+  [self askCanvasSize:YES];
 }
 
 - (void)resizeCanvas:(id)sender {

@@ -16,7 +16,7 @@ Este directorio contiene la auditoría del material ya existente, el plan por fa
 | F0 fundaciones (git, build, corpus, etapa) | hecha |
 | F1 captura y lienzo de 8000² con HUD | en curso — pendiente la tableta física |
 | F1.5 lienzo, herramientas y motor | **hecha** — gate G1.5 cumplido (p95 4,7 ms) |
-| F2 documento, capas y `.crea` | **en curso** — capas, composición y guardado hechos |
+| F2 documento, capas y `.crea` | **hecha** — gate G2 cumplido (oráculo de mezcla queda para F6) |
 
 ## Compilar y ejecutar
 
@@ -40,13 +40,14 @@ Motor de trazo con acumulación por trazo (opacidad uniforme, sin oscurecer en c
 presión, remate, jitter, tilt y punta elíptica. Relleno por difusión con tolerancia y borde
 antialias, formas con previsualización, undo por baldosa, render HiDPI con caché y navegador.
 
-Capas con visibilidad, opacidad, mezcla y máscara; composición por píxel; guardado y apertura en el
-formato propio `.crea` (v0, con CRC y escritura atómica); undo unificado de píxel y capa.
+Capas con visibilidad, opacidad, modo de mezcla y máscara; composición con alfa por píxel; guardado y
+apertura en el formato propio `.crea` (v0, con CRC y escritura atómica); undo unificado de píxel y
+capa; panel de capas y diálogo de tamaño de documento.
 
 Autoguardado cada 30 s en `~/Library/Application Support/ReplicaCSP/` y recuperación al abrir.
 
-Límites actuales: sin GPU ni grupos/ajustes (F2/F4). La tableta física aún no está validada en el
-gate. Con muchas capas el blit de particiones encarece el fotograma.
+Límites actuales: sin GPU, sin grupos/ajustes y sin oráculo de mezcla (F4/F6). La tableta física aún
+no está validada en el gate. Con muchas capas el blit de particiones encarece el fotograma.
 
 ## Documentos
 

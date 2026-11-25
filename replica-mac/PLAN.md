@@ -107,12 +107,14 @@ p95 ≤ 12 ms y 120 evt/s; render nítido a 2×. **Cumplido**: p95 4,7–6,2 ms,
 
 ---
 
-### F2 — Documento, capas y undo (8 días) — **en curso**
+### F2 — Documento, capas y undo (8 días) — **hecha**
 
-Hecho: `Layer`/`Document` con pila ordenada, visibilidad, bloqueo, opacidad, mezcla y máscara;
-composición por píxel y por región con alfa; comandos de capa reversibles; `.crea` v0 con CRC32 y
-guardado atómico; panel de capas y Abrir/Guardar. Pendiente: autoguardado/recuperación, validación
-de mezcla contra oráculo, grupos y ajustes.
+`Layer`/`Document` con pila ordenada, visibilidad, bloqueo, opacidad, mezcla y máscara; composición
+con alfa por píxel y por región; comandos de capa reversibles; `.crea` v0 con CRC32 y guardado
+atómico; autoguardado y recuperación; panel de capas, modos de mezcla, máscara y diálogo de tamaño;
+Abrir/Guardar. Gate G2 cumplido con undo de 1 M px en 15,5 ms, round-trip de 100 documentos y
+compuesto determinista de 8 capas. El oráculo de mezcla externo se hará con el importador `.clip`
+(F6).
 
 **Objetivo**: modelo de documento correcto y reversible.
 

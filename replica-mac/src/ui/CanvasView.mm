@@ -338,6 +338,34 @@ static NSColor* colorFromColor(Color c) {
   }
 }
 
+- (int)layerBlendAtIndex:(int)index {
+  if (index < 0 || index >= [self layerCount]) return 0;
+  return (int)_doc->layer(index).props().blend;
+}
+
+- (void)setLayerBlend:(int)blend atIndex:(int)index {
+  if (index < 0 || index >= [self layerCount]) return;
+  LayerProps props = _doc->layer(index).props();
+  props.blend = static_cast<Blend>(std::min(4, std::max(0, blend)));
+  if (_layerHistory->setProps(*_doc, index, props)) {
+    [self pushHistory:'l' layer:nullptr];
+    [self setNeedsDisplay:YES];
+  }
+}
+
+- (BOOL)layerHasMaskAtIndex:(int)index {
+  if (index < 0 || index >= [self layerCount]) return NO;
+  return _doc->layer(index).hasMask();
+}
+
+- (void)toggleLayerMaskAtIndex:(int)index {
+  if (index < 0 || index >= [self layerCount]) return;
+  if (_layerHistory->toggleMask(*_doc, index, ![self layerHasMaskAtIndex:index])) {
+    [self pushHistory:'l' layer:nullptr];
+    [self setNeedsDisplay:YES];
+  }
+}
+
 - (void)renameLayerAtIndex:(int)index to:(NSString*)name {
   if (index < 0 || index >= [self layerCount]) return;
   LayerProps props = _doc->layer(index).props();

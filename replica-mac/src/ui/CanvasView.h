@@ -79,6 +79,10 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 - (void)setLayerVisible:(BOOL)visible atIndex:(int)index;
 - (void)setLayerOpacity:(CGFloat)opacity atIndex:(int)index;
 - (void)renameLayerAtIndex:(int)index to:(NSString*)name;
+- (int)layerBlendAtIndex:(int)index;
+- (void)setLayerBlend:(int)blend atIndex:(int)index;
+- (BOOL)layerHasMaskAtIndex:(int)index;
+- (void)toggleLayerMaskAtIndex:(int)index;
 - (BOOL)activeLayerLocked;
 
 - (void)undo;

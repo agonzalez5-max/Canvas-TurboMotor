@@ -1,6 +1,6 @@
 # F2 — plan de documento, capas y formato
 
-Estado: **núcleo hecho; UI de documento pendiente** · 2026-11-26 · Referencia:
+Estado: **hecha; gate G2 cumplido** · 2026-11-26 · Referencia:
 [`docs/ida/f2-capas.md`](../ida/f2-capas.md)
 
 Implementado: `Layer` (raster, propiedades, máscara), `Document` (pila ordenada, composición por
@@ -9,8 +9,8 @@ reversibles), formato `.crea` v0 con CRC y guardado atómico, panel de capas y A
 Hecho también: autoguardado cada 30 s en `~/Library/Application Support/ReplicaCSP/recuperacion.crea`
 y restauración al abrir, con `⌘S`/`⌘O` para archivos del usuario.
 
-Pendiente: validación de mezcla contra oráculo, grupos/ajustes funcionales y pulido del diálogo de
-documento.
+Panel con modo de mezcla y máscara por capa, y diálogo de tamaño con límites. Pendiente: oráculo de
+mezcla contra CELSYS (se hará con el importador `.clip`, F6) y grupos/ajustes funcionales (F6).
 
 ## Motivo
 
@@ -27,8 +27,8 @@ real para que el trazo, el undo y el guardado dejen de vivir en la vista.
    mismo `UndoStack`, guardando el estado previo como en `PWLayerInvisibleFlagSaver`.
 4. Formato `.crea` v0 con cabecera, tabla de capas, chunks de baldosa con CRC32 y miniatura.
 5. Guardado atómico, autoguardado cada 30 s y recuperación tras cierre forzado.
-6. UI: panel de capas (visibilidad, opacidad, modo, orden, duplicar, borrar), indicador de capa
-   activa y diálogo de tamaño de documento.
+6. UI: panel de capas (visibilidad, opacidad, modo, máscara, orden, duplicar, borrar), indicador de
+   capa activa y diálogo de tamaño de documento. **Hecho**.
 
 Fuera: grupos anidados funcionales, ajustes con máscara de recorte, texto y `.clip` (F6).
 
