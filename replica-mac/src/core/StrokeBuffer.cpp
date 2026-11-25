@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "ColorMath.h"
+#include "TextureAtlas.h"
 
 namespace {
 constexpr size_t kPixels = static_cast<size_t>(StrokeBuffer::kTile) * StrokeBuffer::kTile;
@@ -175,11 +176,13 @@ RectI StrokeBuffer::dab(const TipProfile& tip, const Brush& brush, float x, floa
           if (std::abs(ux) >= 1.0f || std::abs(vy) >= 1.0f) continue;
           float cov = tipSample(tip, brush.tip, ux, vy, brush.tipTexture, seed) * alpha;
           if (cov <= 0.0008f) continue;
+          if (brush.grain > 0.0f)
+            cov = TextureAtlas::shared().modulate(cov, tx * kTile + lx, ty * kTile + ly,
+                                                  brush.grain);
           size_t index = static_cast<size_t>(ly) * kTile + lx;
           uint8_t v = colormath::toByte(cov);
           if (smudge) {
             uint8_t* tint = tile.tint.data() + index * 3;
-            const uint8_t* orig = tile.original.data() + index * 4;
             float f = std::min(1.0f, std::max(0.25f, cov * 2.5f));
             // Píxel aún virgen: parte del color original, no de negro.
             tint[0] = colormath::lerp(tint[0], smear_.r, f);

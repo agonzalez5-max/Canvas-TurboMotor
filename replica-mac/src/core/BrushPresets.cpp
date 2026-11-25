@@ -29,6 +29,7 @@ std::vector<BrushPreset> build() {
     b.pressureOpacity.set({{0.0f, 0.35f}, {1.0f, 1.0f}});
     b.taperIn = 8.0f;
     b.taperOut = 24.0f;
+    b.stabilizeHold = 0.35f;
     list.push_back({"pincel", "Pincel", b});
   }
   {
@@ -38,6 +39,8 @@ std::vector<BrushPreset> build() {
     b.opacityPressure = 0.0f;
     b.tip = TipShape::Square;
     b.roundness = 0.55f;
+    b.grain = 0.14f;
+    b.stabilizeHold = 0.55f;
     list.push_back({"lapiz", "Lápiz", b});
   }
   {
@@ -54,6 +57,8 @@ std::vector<BrushPreset> build() {
     Brush b = makeBrush(24.0f, 0.70f, 0.9f, 0.09f, 0.20f, Color{40, 30, 24, 255});
     b.tip = TipShape::Chalk;
     b.tipTexture = 0.70f;
+    b.grain = 0.50f;
+    b.stabilizeHold = 0.40f;
     b.scatter = 0.08f;
     b.angleJitter = 0.12f;
     b.sizePressure = 0.5f;
@@ -74,6 +79,8 @@ std::vector<BrushPreset> build() {
     b.buildup = true;
     b.tip = TipShape::Chalk;
     b.tipTexture = 0.45f;
+    b.grain = 0.38f;
+    b.stabilizeHold = 0.30f;
     b.roundness = 0.85f;
     b.sizePressure = 0.4f;
     b.opacityPressure = 0.35f;

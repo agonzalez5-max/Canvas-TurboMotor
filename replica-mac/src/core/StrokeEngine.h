@@ -46,6 +46,7 @@ class StrokeEngine {
   std::vector<Dab> dabs_;
   std::vector<float> arc_;
   float smoothX_ = 0, smoothY_ = 0;
+  float rawX_ = 0, rawY_ = 0;
   float smoothPressure_ = 1.0f;
   float residual_ = 0;
   float totalLength_ = 0;

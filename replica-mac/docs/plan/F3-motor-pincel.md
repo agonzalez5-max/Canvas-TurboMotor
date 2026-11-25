@@ -16,12 +16,16 @@ Estado: **en curso** · 2026-11-25 · Presupuesto de gate en [`PLAN.md`](../../P
 - Biblioteca de 9 presets en el núcleo y selector en el inspector.
 - Editor de curvas de presión (tamaño/opacidad/flujo) en el inspector, con restablecer y puntos
   añadibles por doble clic.
+- Grano de papel: atlas tileable de 256² con tres octavas, muestreado en coordenadas de
+  documento y modulado por `Brush.grain` (tiza, acuarela y lápiz).
+- Histéresis del estabilizador: banda proporcional a `stabilizeHold` que frena los
+  micro-movimientos sin recortar los trazos rápidos.
 - Banco comparativo `make bench` (rejilla PPM→PNG con un trazo por preset y presión variable).
 
 ## Pendiente
 
-- Atlas de texturas importadas (hoy el grano es ruido procedural por semilla).
-- Estabilizador con histéresis explícita y remate independiente del tamaño.
+- Texturas importadas por el usuario sobre el atlas (hoy el grano es procedural).
+- Remate independiente del tamaño y control de presión por curva en el banco.
 - Banco de referencia real y revisión visual a ciegas del gate G3.
 - Presets guardables por el usuario y persistencia en el documento.
 

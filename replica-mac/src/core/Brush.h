@@ -149,6 +149,8 @@ struct Brush {
   float flowRate = 48.0f;     // dabs por segundo del flujo continuo
   float smudgePickup = 0.35f; // 0..1, cuánto pigmento arrastra el dedo
   float wetness = 0.0f;       // 0..1, difusión y reborde de acuarela
+  float grain = 0.0f;         // 0..1, diente del papel (atlas de textura)
+  float stabilizeHold = 0.0f; // 0..1, histéresis: resiste los micro-movimientos
   Color color{30, 90, 220, 255};
   Blend mode = Blend::Normal;
 

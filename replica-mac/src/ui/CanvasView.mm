@@ -562,6 +562,11 @@ static NSColor* colorFromColor(Color c) {
   _brush->taperOut = std::max(0.0f, (float)value);
   [self brushChanged];
 }
+- (CGFloat)stabilizeHold { return _brush->stabilizeHold; }
+- (void)setStabilizeHold:(CGFloat)value {
+  _brush->stabilizeHold = std::min(1.0f, std::max(0.0f, (float)value));
+  [self brushChanged];
+}
 
 - (void)setAngleFollowsDirection:(BOOL)value {
   _brush->angleFollowsDirection = value;

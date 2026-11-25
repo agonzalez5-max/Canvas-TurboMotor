@@ -505,6 +505,7 @@
   [self addSliderRow:@"Inclinación" action:@selector(tiltChanged:) min:0 max:1 value:0 key:10 to:stack];
   [self addSliderRow:@"Remate entrada" action:@selector(taperInChanged:) min:0 max:200 value:0 key:11 to:stack];
   [self addSliderRow:@"Remate salida" action:@selector(taperOutChanged:) min:0 max:200 value:0 key:12 to:stack];
+  [self addSliderRow:@"Histéresis" action:@selector(stabilizeChanged:) min:0 max:1 value:0 key:14 to:stack];
   NSButton* follow = [NSButton checkboxWithTitle:@"El ángulo sigue el trazo"
                                           target:self
                                           action:@selector(angleFollowChanged:)];
@@ -886,7 +887,7 @@
     @6 : @(self.canvas.pressureSize), @7 : @(self.canvas.pressureOpacity),
     @8 : @(self.canvas.brushRoundness), @9 : @(self.canvas.brushAngle),
     @10 : @(self.canvas.tiltSize), @11 : @(self.canvas.taperIn), @12 : @(self.canvas.taperOut),
-    @13 : @(self.canvas.fillTolerance),
+    @13 : @(self.canvas.fillTolerance), @14 : @(self.canvas.stabilizeHold),
   };
   for (NSNumber* key in map) {
     NSSlider* s = self.sliders[key];
@@ -941,6 +942,7 @@
 - (void)flowChanged:(NSSlider*)sender { [self.canvas setFlow:sender.doubleValue]; }
 - (void)spacingChanged:(NSSlider*)sender { [self.canvas setSpacing:sender.doubleValue]; }
 - (void)smoothingChanged:(NSSlider*)sender { [self.canvas setSmoothing:sender.doubleValue]; }
+- (void)stabilizeChanged:(NSSlider*)sender { [self.canvas setStabilizeHold:sender.doubleValue]; }
 - (void)pressureSizeChanged:(NSSlider*)sender { [self.canvas setPressureSize:sender.doubleValue]; }
 - (void)pressureOpacityChanged:(NSSlider*)sender { [self.canvas setPressureOpacity:sender.doubleValue]; }
 - (void)roundnessChanged:(NSSlider*)sender { [self.canvas setRoundness:sender.doubleValue]; }

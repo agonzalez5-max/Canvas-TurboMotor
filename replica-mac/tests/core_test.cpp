@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/BrushPresets.h"
+#include "core/TextureAtlas.h"
 #include "core/CanvasRenderer.h"
 #include "core/Document.h"
 #include "core/DocumentHistory.h"
@@ -455,6 +456,39 @@ static void testBrushPresets() {
   assert(brushPresetByIndex(-1) == nullptr);
 }
 
+static void testPaperGrain() {
+  const TextureAtlas& atlas = TextureAtlas::shared();
+  for (int i = 0; i < 200; ++i) {
+    int x = i * 37, y = i * 91;
+    assert(atlas.paper(x, y) == atlas.paper(x + TextureAtlas::kSize, y + TextureAtlas::kSize));
+    assert(atlas.paper(x, y) >= 0.0f && atlas.paper(x, y) <= 1.0f);
+  }
+  assert(std::abs(atlas.modulate(1.0f, 10, 10, 0.0f) - 1.0f) < 0.0001f);
+  assert(atlas.modulate(1.0f, 10, 10, 1.0f) <= 1.0f);
+
+  auto covered = [](float grain) {
+    TileCanvas canvas(120, 120);
+    Brush b;
+    b.radius = 24.0f;
+    b.hardness = 0.9f;
+    b.color = Color{40, 60, 90, 255};
+    b.grain = grain;
+    TipProfile tip;
+    tip.build(b.hardness);
+    StrokeBuffer buffer;
+    buffer.begin(canvas);
+    buffer.dab(tip, b, 60.0f, 60.0f, 24.0f, 1.0f, 0.0f, 1.0f, 5u);
+    size_t count = 0;
+    for (int y = 0; y < 120; ++y)
+      for (int x = 0; x < 120; ++x) {
+        uint8_t c = buffer.coverageAt(x, y);
+        if (c > 0 && c < 250) ++count;  // píxeles roturados por el grano
+      }
+    return count;
+  };
+  assert(covered(0.6f) > covered(0.0f) + 500);
+}
+
 static void testWatercolorSpread() {
   auto stamp = [](float wetness) {
     TileCanvas canvas(160, 160);
@@ -480,6 +514,34 @@ static void testWatercolorSpread() {
   // Sin diluir el pigmento no se sale de la punta; con acuarela se difunde.
   size_t dry = stamp(0.0f), wet = stamp(0.9f);
   assert(wet > dry);
+}
+
+static void testStabilizeHysteresis() {
+  auto height = [](float hold) {
+    TileCanvas canvas(400, 200);
+    Brush b;
+    b.radius = 12.0f;
+    b.hardness = 1.0f;
+    b.spacing = 0.1f;
+    b.smoothing = 0.4f;
+    b.stabilizeHold = hold;
+    StrokeEngine engine;
+    engine.begin(canvas, b, 4);
+    for (int i = 0; i <= 80; ++i) {
+      StrokeSample s;
+      s.x = 40.0f + i * 4.0f;
+      s.y = 100.0f + (i % 2 ? 1.3f : -1.3f);
+      s.timeNs = 1 + (int64_t)i * 8000000;
+      engine.feed(s);
+    }
+    engine.end(canvas);
+    int minY = 200, maxY = 0;
+    for (int y = 0; y < 200; ++y)
+      for (int x = 150; x < 250; ++x)
+        if (canvas.get(x, y).a > 0) { minY = std::min(minY, y); maxY = std::max(maxY, y); }
+    return maxY - minY;
+  };
+  assert(height(0.9f) <= height(0.0f));
 }
 
 static void testSmudgeDragsColor() {
@@ -858,7 +920,9 @@ int main() {
   testDuplicateLayer();
   testCurveEval();
   testBrushPresets();
+  testPaperGrain();
   testWatercolorSpread();
+  testStabilizeHysteresis();
   testSmudgeDragsColor();
   testAirbrushBuildup();
   testBrushCurves();

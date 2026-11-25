@@ -139,8 +139,9 @@ Riesgo: corrupción de documento (mitigación: escritura atómica + CRC + copia 
 Progreso: curvas de dinámica con evaluación monótona, puntas cuadrada/tiza/rociado con ruido
 determinista, velocidad→tamaño/espaciado, dispersión y ángulo por semilla, aerógrafo de flujo continuo
 con acumulación, acuarela con difusión y reborde, dedo con arrastre ponderado por alfa, biblioteca de
-9 presets, editor de curvas en el inspector y banco comparativo (`make bench`). Falta: atlas de
-texturas importadas, histéresis del estabilizador, presets de usuario y revisión visual del gate.
+9 presets, grano de papel en atlas tileable, histéresis del estabilizador, editor de curvas en el
+inspector y banco comparativo (`make bench`). Falta: texturas importadas, presets de usuario y
+revisión visual del gate.
 
 **Objetivo**: pincel expresivo y estable, con paridad conceptual al análisis.
 

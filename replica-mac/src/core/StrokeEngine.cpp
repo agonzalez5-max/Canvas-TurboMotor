@@ -74,14 +74,21 @@ void StrokeEngine::feed(const StrokeSample& sample) {
 
   if (!started_) {
     started_ = true;
-    smoothX_ = sample.x;
-    smoothY_ = sample.y;
+    smoothX_ = rawX_ = sample.x;
+    smoothY_ = rawY_ = sample.y;
     smoothPressure_ = sample.pressure;
     emit(sample.x, sample.y, sample.pressure, sample.tiltX, sample.tiltY, 0.0f, 0.0f);
     return;
   }
 
   float k = std::max(0.06f, 1.0f - brush_.smoothing * 0.92f);
+  // Histéresis: dentro de la banda el punto apenas avanza, así el pulso no vibra.
+  float rawDx = sample.x - rawX_, rawDy = sample.y - rawY_;
+  float rawDist = std::sqrt(rawDx * rawDx + rawDy * rawDy);
+  float band = 0.6f + brush_.stabilizeHold * 9.0f;
+  if (brush_.stabilizeHold > 0.0f && rawDist < band) k *= 0.10f + 0.25f * (1.0f - brush_.stabilizeHold);
+  rawX_ = sample.x;
+  rawY_ = sample.y;
   float px = smoothX_, py = smoothY_;
   smoothX_ += (sample.x - smoothX_) * k;
   smoothY_ += (sample.y - smoothY_) * k;
