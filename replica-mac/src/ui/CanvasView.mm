@@ -80,6 +80,11 @@ static NSColor* colorFromColor(Color c) {
   CGFloat _cacheZoom, _cacheRotation, _cacheScale;
   NSPoint _cacheCam;
   uint64_t _cacheRevision;
+  CGImageRef _bgImage;
+  uint64_t _bgRevision;
+  CGImageRef _fgImage;
+  uint64_t _fgRevision;
+  BOOL _dirty;
 }
 @end
 
@@ -137,6 +142,8 @@ static NSColor* colorFromColor(Color c) {
 - (void)dealloc {
   [_timer invalidate];
   if (_cacheImage) CGImageRelease(_cacheImage);
+  if (_bgImage) CGImageRelease(_bgImage);
+  if (_fgImage) CGImageRelease(_fgImage);
 }
 
 - (BOOL)isFlipped { return YES; }
@@ -200,10 +207,45 @@ static NSColor* colorFromColor(Color c) {
     if (layer.hasMask()) layer.mask()->resize(width, height);
   }
   _doc->bumpRevision();
+  _dirty = YES;
   _cam = NSMakePoint(width / 2.0, height / 2.0);
 }
 
+- (BOOL)dirty { return _dirty; }
+
++ (NSString*)recoveryPath {
+  NSArray* dirs = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory,
+                                                     NSUserDomainMask, YES);
+  NSString* base = dirs.firstObject;
+  if (!base) base = NSTemporaryDirectory();
+  NSString* dir = [base stringByAppendingPathComponent:@"ReplicaCSP"];
+  [[NSFileManager defaultManager] createDirectoryAtPath:dir
+                            withIntermediateDirectories:YES
+                                             attributes:nil
+                                                  error:nil];
+  return [dir stringByAppendingPathComponent:@"recuperacion.crea"];
+}
+
+- (BOOL)autosaveNow {
+  if (!_dirty || _engine->active()) return YES;
+  std::string message;
+  if (!saveDocument(*_doc, CanvasView.recoveryPath.fileSystemRepresentation, {}, &message)) return NO;
+  _dirty = NO;
+  return YES;
+}
+
+- (BOOL)restoreFromRecovery {
+  NSFileManager* fm = [NSFileManager defaultManager];
+  NSString* path = CanvasView.recoveryPath;
+  if (![fm fileExistsAtPath:path]) return NO;
+  NSError* error = nil;
+  if (![self loadFromURL:[NSURL fileURLWithPath:path] error:&error]) return NO;
+  _dirty = YES;
+  return YES;
+}
+
 - (void)pushHistory:(char)kind layer:(Layer*)layer {
+  _dirty = YES;
   _history.push_back(kind);
   if (kind == 'p') _pixelLayers.push_back(layer);
   _redoHistory.clear();
@@ -476,6 +518,7 @@ static NSColor* colorFromColor(Color c) {
   }
   _redoHistory.push_back(kind);
   if (kind == 'p') _redoPixelLayers.push_back(nullptr);
+  _dirty = YES;
   _cacheRevision = 0;
   [self setNeedsDisplay:YES];
   [self notify];
@@ -494,6 +537,7 @@ static NSColor* colorFromColor(Color c) {
   }
   _history.push_back(kind);
   if (kind == 'p') _pixelLayers.push_back(nullptr);
+  _dirty = YES;
   _cacheRevision = 0;
   [self setNeedsDisplay:YES];
   [self notify];
@@ -628,6 +672,7 @@ static NSColor* colorFromColor(Color c) {
                                                           [NSString stringWithUTF8String:message.c_str()]}];
     return NO;
   }
+  _dirty = NO;
   return YES;
 }
 
@@ -649,6 +694,7 @@ static NSColor* colorFromColor(Color c) {
   _redoHistory.clear();
   _redoPixelLayers.clear();
   _cacheRevision = 0;
+  _dirty = NO;
   [self fitToWindow];
   [self setNeedsDisplay:YES];
   [self notify];
@@ -816,6 +862,40 @@ static NSColor* colorFromColor(Color c) {
       .intersected(_doc->bounds());
 }
 
+- (void)ensureImage:(CGImageRef*)slot revision:(uint64_t*)revSlot value:(uint64_t)value
+             region:(RectI)r outW:(int)outW outH:(int)outH scale:(CGFloat)scale
+            options:(const RenderOptions&)o render:(void (^)(uint8_t* buf))render {
+  if (*slot && *revSlot == value) return;
+  size_t bytes = (size_t)outW * outH * 4;
+  uint8_t* buf = static_cast<uint8_t*>(malloc(bytes));
+  if (!buf) return;
+  render(buf);
+  for (size_t i = 0; i < bytes; i += 4) {
+    uint32_t a = buf[i + 3];
+    if (a == 255) continue;
+    buf[i] = (uint8_t)((buf[i] * a + 127) / 255);
+    buf[i + 1] = (uint8_t)((buf[i + 1] * a + 127) / 255);
+    buf[i + 2] = (uint8_t)((buf[i + 2] * a + 127) / 255);
+  }
+  CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+  CGDataProviderRef provider = CGDataProviderCreateWithData(nullptr, buf, bytes, releasePixels);
+  CGImageRef image = CGImageCreate(outW, outH, 8, 32, (size_t)outW * 4, space,
+                                   kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big,
+                                   provider, nullptr, false, kCGRenderingIntentDefault);
+  if (image) {
+    if (*slot) CGImageRelease(*slot);
+    *slot = image;
+    *revSlot = value;
+    _cacheRegion = r;
+    _cacheZoom = _zoom;
+    _cacheRotation = _rotation;
+    _cacheScale = scale;
+    _cacheCam = _cam;
+  }
+  CGDataProviderRelease(provider);
+  CGColorSpaceRelease(space);
+}
+
 #pragma mark - Dibujo
 
 - (void)drawRect:(NSRect)dirty {
@@ -833,70 +913,77 @@ static NSColor* colorFromColor(Color c) {
 
   RectI r = [self visibleCanvas];
   if (!r.empty()) {
-    BOOL valid = _cacheImage && _cacheRevision == [self documentRevision] &&
-                 _cacheZoom == _zoom && _cacheRotation == _rotation && _cacheScale == scale &&
-                 NSEqualPoints(_cacheCam, _cam) && _cacheRegion.x == r.x && _cacheRegion.y == r.y &&
-                 _cacheRegion.w == r.w && _cacheRegion.h == r.h;
-    if (!valid) {
-      int outW = std::max(1, std::min(8192, (int)std::ceil(r.w * _zoom * scale)));
-      int outH = std::max(1, std::min(8192, (int)std::ceil(r.h * _zoom * scale)));
-      size_t bytes = (size_t)outW * outH * 4;
-      uint8_t* buf = static_cast<uint8_t*>(malloc(bytes));
-      if (buf) {
-        RenderOptions o;
-        o.checkerSize = std::min(512, std::max(3, (int)std::lround(12 * scale / _zoom)));
-        if ([self singleLayerFlatten])
-          renderCanvasRegion(*[self layerCanvas], r, outW, outH, buf, o);
-        else
-          renderDocumentRegion(*_doc, r, outW, outH, buf, o);
-        if (std::getenv("CSP_DUMPBUF")) {
-          static int n = 0;
-          ++n;
-          if (n <= 3) {
-            CGColorSpaceRef sp = CGColorSpaceCreateDeviceRGB();
-            CGDataProviderRef pr = CGDataProviderCreateWithData(nullptr, buf, bytes, nullptr);
-            CGImageRef im = CGImageCreate(outW, outH, 8, 32, (size_t)outW * 4, sp,
-                kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big, pr, nullptr, false, kCGRenderingIntentDefault);
-            NSBitmapImageRep* rep = [[NSBitmapImageRep alloc] initWithCGImage:im];
-            BOOL wrote = [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:@"/tmp/buf.png" atomically:YES];
-            std::fprintf(stderr, "dump wrote=%d w=%d h=%d\n", wrote, outW, outH);
-            CGImageRelease(im); CGDataProviderRelease(pr); CGColorSpaceRelease(sp);
-          }
-        }
+    // Durante un trazo se renderiza a 1× y el sistema escala: el preview sigue
+    // el lápiz y al soltar se rehace a resolución de dispositivo.
+    CGFloat renderScale = (_strokeActive || _shapeActive) ? 1.0 : scale;
+    int outW = std::max(1, std::min(8192, (int)std::ceil(r.w * _zoom * renderScale)));
+    int outH = std::max(1, std::min(8192, (int)std::ceil(r.h * _zoom * renderScale)));
+    RenderOptions o;
+    o.checkerSize = std::min(512, std::max(3, (int)std::lround(12 * scale / _zoom)));
 
-        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-        CGDataProviderRef provider =
-            CGDataProviderCreateWithData(nullptr, buf, bytes, releasePixels);
-        CGImageRef image = CGImageCreate(outW, outH, 8, 32, (size_t)outW * 4, space,
-                                         kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big, provider,
-                                         nullptr, false, kCGRenderingIntentDefault);
-        if (image) {
-          if (_cacheImage) CGImageRelease(_cacheImage);
-          _cacheImage = CGImageRetain(image);
-          _cacheRegion = r;
-          _cacheZoom = _zoom;
-          _cacheRotation = _rotation;
-          _cacheScale = scale;
-          _cacheCam = _cam;
-          _cacheRevision = [self documentRevision];
+    BOOL cameraValid = _cacheZoom == _zoom && _cacheRotation == _rotation &&
+                       _cacheScale == renderScale &&
+                       NSEqualPoints(_cacheCam, _cam) && _cacheRegion.x == r.x &&
+                       _cacheRegion.y == r.y && _cacheRegion.w == r.w && _cacheRegion.h == r.h;
+    if (!cameraValid) {
+      for (CGImageRef* slot : {&_cacheImage, &_bgImage, &_fgImage}) {
+        if (*slot) {
+          CGImageRelease(*slot);
+          *slot = nullptr;
         }
-        CGImageRelease(image);
-        CGDataProviderRelease(provider);
-        CGColorSpaceRelease(space);
       }
+      _cacheRevision = _bgRevision = _fgRevision = 0;
     }
-    if (_cacheImage) {
-      CGContextSaveGState(ctx);
-      CGContextTranslateCTM(ctx, NSMidX(self.bounds), NSMidY(self.bounds));
-      CGContextRotateCTM(ctx, _rotation);
-      CGContextScaleCTM(ctx, _zoom, _zoom);
-      CGContextTranslateCTM(ctx, -_cam.x, -_cam.y);
-      CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
-      CGContextTranslateCTM(ctx, r.x, r.y + r.h);
-      CGContextScaleCTM(ctx, 1, -1);
-      CGContextDrawImage(ctx, CGRectMake(0, 0, r.w, r.h), _cacheImage);
-      CGContextRestoreGState(ctx);
+
+    int active = _doc->activeIndex();
+    int count = (int)_doc->layerCount();
+    BOOL flat = [self singleLayerFlatten];
+
+    // Se cachean por separado las capas de debajo, la activa y las de encima:
+    // durante un trazo sólo cambia la activa.
+    void (^renderActive)(uint8_t*) = ^(uint8_t* buf) {
+      if (flat)
+        renderCanvasRegion(*[self layerCanvas], r, outW, outH, buf, o);
+      else
+        renderDocumentRangeRegion(*_doc, active, active + 1, r, outW, outH, buf, o);
+    };
+    [self ensureImage:&_cacheImage revision:&_cacheRevision value:_doc->revisionOf(active)
+               region:r outW:outW outH:outH scale:renderScale options:o render:renderActive];
+
+    if (!flat && active > 0) {
+      [self ensureImage:&_bgImage revision:&_bgRevision value:_doc->revisionRange(0, active)
+                 region:r outW:outW outH:outH scale:renderScale options:o
+                 render:^(uint8_t* buf) {
+                   renderDocumentRangeRegion(*_doc, 0, active, r, outW, outH, buf, o);
+                 }];
     }
+    if (!flat && active + 1 < count) {
+      [self ensureImage:&_fgImage revision:&_fgRevision
+                 value:_doc->revisionRange(active + 1, count)
+                 region:r outW:outW outH:outH scale:renderScale options:o
+                 render:^(uint8_t* buf) {
+                   renderDocumentRangeRegion(*_doc, active + 1, count, r, outW, outH, buf, o);
+                 }];
+    }
+    _cacheRegion = r;
+    _cacheZoom = _zoom;
+    _cacheRotation = _rotation;
+    _cacheScale = renderScale;
+    _cacheCam = _cam;
+
+    CGContextSaveGState(ctx);
+    CGContextTranslateCTM(ctx, NSMidX(self.bounds), NSMidY(self.bounds));
+    CGContextRotateCTM(ctx, _rotation);
+    CGContextScaleCTM(ctx, _zoom, _zoom);
+    CGContextTranslateCTM(ctx, -_cam.x, -_cam.y);
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
+    CGContextTranslateCTM(ctx, r.x, r.y + r.h);
+    CGContextScaleCTM(ctx, 1, -1);
+    CGImageRef images[3] = {_bgImage, _cacheImage, _fgImage};
+    for (CGImageRef image : images) {
+      if (image) CGContextDrawImage(ctx, CGRectMake(0, 0, r.w, r.h), image);
+    }
+    CGContextRestoreGState(ctx);
   }
 
   [self drawBorderInContext:ctx];

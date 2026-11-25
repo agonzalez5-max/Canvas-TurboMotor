@@ -43,8 +43,10 @@ antialias, formas con previsualización, undo por baldosa, render HiDPI con cach
 Capas con visibilidad, opacidad, mezcla y máscara; composición por píxel; guardado y apertura en el
 formato propio `.crea` (v0, con CRC y escritura atómica); undo unificado de píxel y capa.
 
-Límites actuales: sin GPU, sin autoguardado ni grupos/ajustes (F2/F4). La tableta física aún no está
-validada en el gate.
+Autoguardado cada 30 s en `~/Library/Application Support/ReplicaCSP/` y recuperación al abrir.
+
+Límites actuales: sin GPU ni grupos/ajustes (F2/F4). La tableta física aún no está validada en el
+gate. Con muchas capas el blit de particiones encarece el fotograma.
 
 ## Documentos
 

@@ -112,23 +112,48 @@ void Document::composite(RectI region, uint8_t* dst, int dstWidth, Color bg) con
 }
 
 Color Document::colorAt(int x, int y) const {
+  return colorAtRange(x, y, 0, static_cast<int>(layers_.size()));
+}
+
+Color Document::colorAtRange(int x, int y, int first, int last) const {
   if (x < 0 || y < 0 || x >= w_ || y >= h_) return Color{0, 0, 0, 0};
+  first = std::max(0, first);
+  last = std::min(last, static_cast<int>(layers_.size()));
   Color acc{0, 0, 0, 0};
-  for (const auto& layer : layers_) acc = layer->composePixel(x, y, acc);
+  for (int i = first; i < last; ++i) acc = layers_[static_cast<size_t>(i)]->composePixel(x, y, acc);
   return acc;
 }
 
+namespace {
+uint64_t mixLayer(uint64_t h, const Layer& layer) {
+  h = (h ^ layer.pixels().revision()) * 1099511628211ull;
+  h = (h ^ static_cast<uint64_t>(layer.props().visible)) * 1099511628211ull;
+  h = (h ^ static_cast<uint64_t>(layer.props().opacity * 1000.0f)) * 1099511628211ull;
+  h = (h ^ static_cast<uint64_t>(layer.props().blend)) * 1099511628211ull;
+  h = (h ^ (layer.hasMask() ? layer.mask()->revision() : 0ull)) * 1099511628211ull;
+  return h;
+}
+}  // namespace
+
 uint64_t Document::revision() const {
   uint64_t h = 1469598103934665603ull;
-  auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
-  mix(structure_);
-  for (const auto& layer : layers_) {
-    mix(layer->pixels().revision());
-    mix(static_cast<uint64_t>(layer->props().visible));
-    mix(static_cast<uint64_t>(layer->props().opacity * 1000.0f));
-    mix(static_cast<uint64_t>(layer->props().blend));
-    mix(layer->hasMask() ? layer->mask()->revision() : 0ull);
-  }
+  h = (h ^ structure_) * 1099511628211ull;
+  for (const auto& layer : layers_) h = mixLayer(h, *layer);
+  return h;
+}
+
+uint64_t Document::revisionOf(int index) const {
+  if (index < 0 || index >= static_cast<int>(layers_.size())) return 0;
+  return mixLayer(1469598103934665603ull, *layers_[static_cast<size_t>(index)]);
+}
+
+uint64_t Document::revisionRange(int first, int last) const {
+  uint64_t h = 1469598103934665603ull;
+  h = (h ^ structure_) * 1099511628211ull;
+  h = (h ^ static_cast<uint64_t>(layers_.size())) * 1099511628211ull;
+  first = std::max(0, first);
+  last = std::min(last, static_cast<int>(layers_.size()));
+  for (int i = first; i < last; ++i) h = mixLayer(h, *layers_[static_cast<size_t>(i)]);
   return h;
 }
 

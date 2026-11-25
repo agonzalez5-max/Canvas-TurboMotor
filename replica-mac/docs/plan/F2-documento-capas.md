@@ -6,8 +6,11 @@ Estado: **núcleo hecho; UI de documento pendiente** · 2026-11-26 · Referencia
 Implementado: `Layer` (raster, propiedades, máscara), `Document` (pila ordenada, composición por
 píxel y por región con alfa), `DocumentHistory` (insertar/borrar/mover/propiedad/máscara
 reversibles), formato `.crea` v0 con CRC y guardado atómico, panel de capas y Abrir/Guardar.
-Pendiente: autoguardado y recuperación, diálogo de documento completo, composición en espacio
-lineal verificable contra oráculo y grupos/ajustes funcionales.
+Hecho también: autoguardado cada 30 s en `~/Library/Application Support/ReplicaCSP/recuperacion.crea`
+y restauración al abrir, con `⌘S`/`⌘O` para archivos del usuario.
+
+Pendiente: validación de mezcla contra oráculo, grupos/ajustes funcionales y pulido del diálogo de
+documento.
 
 ## Motivo
 
@@ -42,6 +45,9 @@ Fuera: grupos anidados funcionales, ajustes con máscara de recorte, texto y `.c
 - `Document::composite` y `Layer::composeRegion` avanzan filas con `dstWidth * 4`: el ancho es en
   píxeles, no en bytes. El error se veía como contenido comprimido a la cuarta parte del búfer.
 - Composición con alfa real (el lienzo vacío queda transparente y el tablero lo pinta el render).
-- La vista evita recorrer la pila cuando hay una sola capa visible opaca en modo normal:
-  p95 4,8 ms a 120 evt/s. Con dos capas compuestas, p95 ≈ 11 ms (límite del gate: 12 ms).
+- La vista cachea por separado capas inferiores, activa y superiores: durante un trazo sólo se
+  recompone la activa. Con una sola capa visible opaca en modo normal se evita la pila entera:
+  p95 4,8 ms y 120 evt/s. Con dos y tres capas, p95 ≈ 8,6 ms y ≈ 100 evt/s (los blits de las
+  particiones cuestan más; GPU queda para F4).
+- Gate de undo medido con `make perf`: 1 M px, 25 baldosas, 6,2 MB, undo en 15,5 ms (límite 50 ms).
 - `CSP_DUMPBUF=1` vuelca el render de pantalla para revisión visual.

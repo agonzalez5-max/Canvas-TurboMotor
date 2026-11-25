@@ -100,6 +100,12 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 - (BOOL)exportPNGTo:(NSURL*)url error:(NSError**)error;
 - (BOOL)saveToURL:(NSURL*)url error:(NSError**)error;
 - (BOOL)loadFromURL:(NSURL*)url error:(NSError**)error;
+
+// Autoguardado y recuperación tras cierre forzado.
+@property(nonatomic, readonly) BOOL dirty;
+- (BOOL)autosaveNow;
+- (BOOL)restoreFromRecovery;
++ (NSString*)recoveryPath;
 - (void)selftestStart;
 - (void)selftestPush;
 - (void)selftestEnd;

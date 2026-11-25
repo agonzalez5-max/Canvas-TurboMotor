@@ -135,6 +135,7 @@
 @property(nonatomic, strong) NSMutableDictionary<NSNumber*, NSTextField*>* values;
 @property(nonatomic, strong) NSButton* followButton;
 @property(nonatomic, strong) NSStackView* layerList;
+@property(nonatomic, strong) NSTimer* autosaveTimer;
 @end
 
 @implementation AppDelegate
@@ -287,9 +288,29 @@
   [self syncToolButtons];
   [self syncControls];
 
+  __weak AppDelegate* weakAuto = self;
+  self.autosaveTimer = [NSTimer scheduledTimerWithTimeInterval:30
+                                                      repeats:YES
+                                                        block:^(NSTimer* timer) {
+                                                          (void)timer;
+                                                          if ([weakAuto.canvas dirty])
+                                                            [weakAuto.canvas autosaveNow];
+                                                        }];
+  if ([self.canvas restoreFromRecovery]) {
+    self.status.stringValue = @"sesión anterior recuperada";
+    [self reloadLayers];
+    [self syncControls];
+  }
+
   if (std::getenv("CSP_DEMO")) {
     [self.canvas runVisualDemo];
     [self reloadLayers];
+  }
+
+  if (std::getenv("CSP_AUTOSAVE")) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 400 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+      [self.canvas autosaveNow];
+    });
   }
 
   if (const char* snapshot = std::getenv("CSP_SNAPSHOT")) {
@@ -920,6 +941,11 @@
                     [alert beginSheetModalForWindow:self.window completionHandler:nil];
                   }
                 }];
+}
+
+- (void)applicationWillTerminate:(NSNotification*)note {
+  (void)note;
+  [self.canvas autosaveNow];
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)app {

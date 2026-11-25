@@ -22,7 +22,9 @@ struct CanvasSource {
 struct DocumentSource {
   const Document& doc;
   RectI document{};
-  Color get(int x, int y) const { return doc.colorAt(x, y); }
+  int first = 0;
+  int last = 1 << 30;
+  Color get(int x, int y) const { return doc.colorAtRange(x, y, first, last); }
   RectI bounds() const { return document; }
 };
 
@@ -143,6 +145,11 @@ void renderThumbnail(const TileCanvas& canvas, int maxW, int maxH, uint8_t* dst,
 void renderDocumentRegion(const Document& doc, RectI region, int outW, int outH, uint8_t* dst,
                           const RenderOptions& o) {
   renderImpl(DocumentSource{doc, doc.bounds()}, region, outW, outH, dst, o);
+}
+
+void renderDocumentRangeRegion(const Document& doc, int first, int last, RectI region, int outW,
+                               int outH, uint8_t* dst, const RenderOptions& o) {
+  renderImpl(DocumentSource{doc, doc.bounds(), first, last}, region, outW, outH, dst, o);
 }
 
 void renderDocumentThumbnail(const Document& doc, int maxW, int maxH, uint8_t* dst,

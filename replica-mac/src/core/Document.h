@@ -42,9 +42,13 @@ class Document {
   void composite(RectI region, uint8_t* dst, int dstWidth, Color bg) const;
   // Color compuesto de un píxel (alfa 0 fuera del documento).
   Color colorAt(int x, int y) const;
+  Color colorAtRange(int x, int y, int first, int last) const;
 
   // Cambia cuando cambian estructura o propiedades; las capas aportan su revisión.
   uint64_t revision() const;
+  uint64_t revisionOf(int index) const;
+  // Revisión de un rango de capas [first, last), para cachés por partición.
+  uint64_t revisionRange(int first, int last) const;
   void bumpRevision() { ++structure_; }
 
   static std::string nextName(LayerKind kind, size_t ordinal);

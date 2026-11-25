@@ -37,3 +37,7 @@ void renderDocumentThumbnail(const Document& doc, int maxW, int maxH, uint8_t* d
 // Compone la región del documento directamente a resolución de salida.
 void renderDocumentRegion(const Document& doc, RectI region, int outW, int outH, uint8_t* dst,
                           const RenderOptions& options);
+
+// Igual, limitado a las capas [first, last).
+void renderDocumentRangeRegion(const Document& doc, int first, int last, RectI region, int outW,
+                               int outH, uint8_t* dst, const RenderOptions& options);
