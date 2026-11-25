@@ -140,6 +140,7 @@
 @property(nonatomic, strong) NSSegmentedControl* curvePick;
 @property(nonatomic, strong) NSPopUpButton* presetPopup;
 @property(nonatomic, strong) NSButton* presetDelete;
+@property(nonatomic, strong) NSButton* paperDelete;
 @property(nonatomic) BOOL syncingCurves;
 @property(nonatomic, strong) NSStackView* layerList;
 @property(nonatomic, strong) NSTimer* autosaveTimer;
@@ -520,6 +521,19 @@
   [self addSliderRow:@"Remate entrada" action:@selector(taperInChanged:) min:0 max:200 value:0 key:11 to:stack];
   [self addSliderRow:@"Remate salida" action:@selector(taperOutChanged:) min:0 max:200 value:0 key:12 to:stack];
   [self addSliderRow:@"Histéresis" action:@selector(stabilizeChanged:) min:0 max:1 value:0 key:14 to:stack];
+  [self addSliderRow:@"Grano de papel" action:@selector(grainChanged:) min:0 max:1 value:0 key:15 to:stack];
+
+  NSStackView* paperRow = [[NSStackView alloc] init];
+  paperRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+  paperRow.spacing = 6;
+  NSButton* loadPaper = [self textButton:@"Cargar papel…" action:@selector(loadPaper:)];
+  loadPaper.font = [NSFont systemFontOfSize:11];
+  NSButton* clearPaper = [self textButton:@"Quitar papel" action:@selector(clearPaper:)];
+  clearPaper.font = [NSFont systemFontOfSize:11];
+  self.paperDelete = clearPaper;
+  [paperRow addArrangedSubview:loadPaper];
+  [paperRow addArrangedSubview:clearPaper];
+  [stack addArrangedSubview:paperRow];
   NSButton* follow = [NSButton checkboxWithTitle:@"El ángulo sigue el trazo"
                                           target:self
                                           action:@selector(angleFollowChanged:)];
@@ -902,6 +916,7 @@
     @8 : @(self.canvas.brushRoundness), @9 : @(self.canvas.brushAngle),
     @10 : @(self.canvas.tiltSize), @11 : @(self.canvas.taperIn), @12 : @(self.canvas.taperOut),
     @13 : @(self.canvas.fillTolerance), @14 : @(self.canvas.stabilizeHold),
+    @15 : @(self.canvas.brushGrain),
   };
   for (NSNumber* key in map) {
     NSSlider* s = self.sliders[key];
@@ -913,6 +928,7 @@
   self.colorWell.color = self.canvas.currentColor;
   [self syncFollow:self.followButton];
   [self syncCurve];
+  [self syncPaperButton];
 }
 
 - (int)selectedCurve { return (int)self.curvePick.selectedSegment; }
@@ -1011,6 +1027,33 @@
 - (void)spacingChanged:(NSSlider*)sender { [self.canvas setSpacing:sender.doubleValue]; }
 - (void)smoothingChanged:(NSSlider*)sender { [self.canvas setSmoothing:sender.doubleValue]; }
 - (void)stabilizeChanged:(NSSlider*)sender { [self.canvas setStabilizeHold:sender.doubleValue]; }
+- (void)grainChanged:(NSSlider*)sender { [self.canvas setBrushGrain:sender.doubleValue]; }
+
+- (void)syncPaperButton { self.paperDelete.enabled = [self.canvas hasPaperTexture]; }
+
+- (void)loadPaper:(id)sender {
+  (void)sender;
+  NSOpenPanel* panel = [NSOpenPanel openPanel];
+  panel.allowedContentTypes = @[ UTTypePNG, UTTypeJPEG, UTTypeTIFF ];
+  panel.allowsMultipleSelection = NO;
+  [panel beginSheetModalForWindow:self.window
+                completionHandler:^(NSModalResponse response) {
+                  if (response != NSModalResponseOK || !panel.URL) return;
+                  NSError* error = nil;
+                  if (![self.canvas setPaperTextureFromURL:panel.URL error:&error]) {
+                    [self.window presentError:error];
+                    return;
+                  }
+                  [self syncPaperButton];
+                  [self syncControls];
+                }];
+}
+
+- (void)clearPaper:(id)sender {
+  (void)sender;
+  [self.canvas clearPaperTexture];
+  [self syncPaperButton];
+}
 - (void)pressureSizeChanged:(NSSlider*)sender { [self.canvas setPressureSize:sender.doubleValue]; }
 - (void)pressureOpacityChanged:(NSSlider*)sender { [self.canvas setPressureOpacity:sender.doubleValue]; }
 - (void)roundnessChanged:(NSSlider*)sender { [self.canvas setRoundness:sender.doubleValue]; }

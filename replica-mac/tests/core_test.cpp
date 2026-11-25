@@ -456,6 +456,26 @@ static void testBrushPresets() {
   assert(brushPresetByIndex(-1) == nullptr);
 }
 
+static void testUserPaperTexture() {
+  std::vector<uint8_t> ramp(64 * 64);
+  for (int y = 0; y < 64; ++y)
+    for (int x = 0; x < 64; ++x) ramp[static_cast<size_t>(y) * 64 + x] = (uint8_t)(x * 4);
+  assert(!TextureAtlas::hasUser());
+  std::string error;
+  assert(TextureAtlas::setUser(ramp, 64, 64, &error));
+  assert(TextureAtlas::hasUser());
+  const TextureAtlas& atlas = TextureAtlas::shared();
+  float left = atlas.paper(2, 10), right = atlas.paper(250, 10);
+  assert(right > left);
+  assert(atlas.paper(2, 10) == atlas.paper(2 + TextureAtlas::kSize, 10));
+  TextureAtlas::setUserPath("/tmp/papel.png");
+  assert(TextureAtlas::userPath() == "/tmp/papel.png");
+  TextureAtlas::clearUser();
+  assert(!TextureAtlas::hasUser());
+  assert(TextureAtlas::userPath().empty());
+  assert(!TextureAtlas::setUser({}, 0, 0, &error));
+}
+
 static void testPaperGrain() {
   const TextureAtlas& atlas = TextureAtlas::shared();
   for (int i = 0; i < 200; ++i) {
@@ -992,6 +1012,7 @@ int main() {
   testDuplicateLayer();
   testCurveEval();
   testBrushPresets();
+  testUserPaperTexture();
   testPaperGrain();
   testWatercolorSpread();
   testStabilizeHysteresis();

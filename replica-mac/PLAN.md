@@ -140,8 +140,8 @@ Progreso: curvas de dinámica con evaluación monótona, puntas cuadrada/tiza/ro
 determinista, velocidad→tamaño/espaciado, dispersión y ángulo por semilla, aerógrafo de flujo continuo
 con acumulación, acuarela con difusión y reborde, dedo con arrastre ponderado por alfa, biblioteca de
 9 presets, grano de papel en atlas tileable, histéresis del estabilizador, editor de curvas en el
-inspector, presets propios persistidos y banco comparativo (`make bench`). Falta: texturas
-importadas y revisión visual del gate.
+inspector, presets propios persistidos, texturas importadas y banco comparativo (`make bench`).
+Falta: revisión visual del gate.
 
 **Objetivo**: pincel expresivo y estable, con paridad conceptual al análisis.
 

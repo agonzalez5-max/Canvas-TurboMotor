@@ -12,6 +12,7 @@
 #include "core/CanvasRenderer.h"
 #include "core/Document.h"
 #include "core/BrushPresets.h"
+#include "core/TextureAtlas.h"
 #include "core/DocumentHistory.h"
 #include "core/DocumentIO.h"
 #include "core/Shapes.h"
@@ -104,6 +105,8 @@ static NSColor* colorFromColor(Color c) {
 
     _presetStore = std::make_unique<BrushPresetStore>();
     _presetStore->load(nullptr);
+    NSString* savedPaper = [NSUserDefaults.standardUserDefaults stringForKey:@"paperTexture"];
+    if (savedPaper.length > 0) [self loadPaperGrayFromPath:savedPaper error:nullptr];
     if (const BrushPreset* preset = brushPresetById("pincel")) _toolBrushes[0] = preset->brush;
     if (const BrushPreset* preset = brushPresetById("lapiz")) _toolBrushes[1] = preset->brush;
     if (const BrushPreset* preset = brushPresetById("borrador-suave"))
@@ -419,6 +422,70 @@ static NSColor* colorFromColor(Color c) {
   if (self.onBrushChanged) self.onBrushChanged();
   [self setNeedsDisplay:YES];
   [self notify];
+}
+
+- (BOOL)loadPaperGrayFromPath:(NSString*)path error:(NSError**)error {
+  CGImageSourceRef source = CGImageSourceCreateWithURL(
+      (__bridge CFURLRef)[NSURL fileURLWithPath:path], nullptr);
+  if (!source) {
+    if (error) *error = [NSError errorWithDomain:@"ReplicaCSP" code:8
+                                          userInfo:@{NSLocalizedDescriptionKey :
+                                                         @"No se pudo leer la textura."}];
+    return NO;
+  }
+  CGImageRef image = CGImageSourceCreateImageAtIndex(source, 0, nullptr);
+  CFRelease(source);
+  if (!image) {
+    if (error) *error = [NSError errorWithDomain:@"ReplicaCSP" code:9
+                                          userInfo:@{NSLocalizedDescriptionKey :
+                                                         @"La imagen de textura no es válida."}];
+    return NO;
+  }
+  const size_t w = 256, h = 256;
+  std::vector<uint8_t> gray(w * h);
+  CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
+  CGContextRef ctx = CGBitmapContextCreate(gray.data(), w, h, 8, w, space,
+                                           kCGImageAlphaNone);
+  CGColorSpaceRelease(space);
+  if (!ctx) {
+    CGImageRelease(image);
+    return NO;
+  }
+  CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
+  CGContextDrawImage(ctx, CGRectMake(0, 0, (CGFloat)w, (CGFloat)h), image);
+  CGImageRelease(image);
+  CGContextRelease(ctx);
+
+  std::string message;
+  bool ok = TextureAtlas::setUser(std::move(gray), (int)w, (int)h, &message);
+  if (!ok) {
+    if (error) *error = [NSError errorWithDomain:@"ReplicaCSP" code:10
+                                          userInfo:@{NSLocalizedDescriptionKey :
+                                                         [NSString stringWithUTF8String:message.c_str()]}];
+    return NO;
+  }
+  TextureAtlas::setUserPath(path.fileSystemRepresentation);
+  [NSUserDefaults.standardUserDefaults setObject:path forKey:@"paperTexture"];
+  return YES;
+}
+
+- (BOOL)setPaperTextureFromURL:(NSURL*)url error:(NSError**)error {
+  if (!url.path) return NO;
+  return [self loadPaperGrayFromPath:url.path error:error];
+}
+
+- (void)clearPaperTexture {
+  TextureAtlas::clearUser();
+  [NSUserDefaults.standardUserDefaults removeObjectForKey:@"paperTexture"];
+}
+
+- (BOOL)hasPaperTexture { return TextureAtlas::hasUser() ? YES : NO; }
+
+- (CGFloat)brushGrain { return _brush ? _brush->grain : 0.0f; }
+- (void)setBrushGrain:(CGFloat)value {
+  if (!_brush) return;
+  _brush->grain = std::min(1.0f, std::max(0.0f, (float)value));
+  [self brushChanged];
 }
 
 - (Curve*)curveFor:(int)which {
@@ -934,6 +1001,7 @@ static NSColor* colorFromColor(Color c) {
   green.tipTexture = 0.6f;
   green.angleJitter = 0.15f;
   green.scatter = 0.06f;
+  green.grain = 0.65f;
   _undo->beginStroke(demoLayer->pixels());
   _engine->begin(demoLayer->pixels(), green, 43);
   for (int i = 0; i < 70; ++i) {

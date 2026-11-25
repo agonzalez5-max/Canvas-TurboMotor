@@ -44,6 +44,7 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 @property(nonatomic, readonly) CGFloat taperIn;
 @property(nonatomic, readonly) CGFloat taperOut;
 @property(nonatomic, readonly) CGFloat stabilizeHold;
+@property(nonatomic, readonly) CGFloat brushGrain;
 @property(nonatomic, readonly) NSColor* currentColor;
 @property(nonatomic, readonly) NSString* toolName;
 - (void)setAngleFollowsDirection:(BOOL)value;
@@ -64,6 +65,10 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 - (void)setTaperIn:(CGFloat)value;
 - (void)setTaperOut:(CGFloat)value;
 - (void)setStabilizeHold:(CGFloat)value;
+- (void)setBrushGrain:(CGFloat)value;
+- (BOOL)setPaperTextureFromURL:(NSURL*)url error:(NSError**)error;
+- (void)clearPaperTexture;
+- (BOOL)hasPaperTexture;
 - (void)setFillTolerance:(CGFloat)value;
 - (CGFloat)fillTolerance;
 
