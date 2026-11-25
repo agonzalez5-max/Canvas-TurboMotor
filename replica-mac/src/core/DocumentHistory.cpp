@@ -143,6 +143,13 @@ bool DocumentHistory::setProps(Document& doc, int index, const LayerProps& after
   if (index < 0 || index >= static_cast<int>(doc.layerCount())) return false;
   LayerProps before = doc.layer(index).props();
   if (before == after) return false;
+  // Arrastrar un control genera muchos cambios: se funden en el paso anterior.
+  if (redo_.empty() && !undo_.empty() && undo_.back().kind == Command::Kind::Property &&
+      undo_.back().index == index) {
+    undo_.back().after = after;
+    apply(doc, undo_.back());
+    return true;
+  }
   Command cmd{Command::Kind::Property};
   cmd.index = index;
   cmd.before = before;

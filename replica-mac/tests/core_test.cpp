@@ -405,6 +405,89 @@ static std::vector<uint8_t> readFile(const std::string& path) {
                               std::istreambuf_iterator<char>());
 }
 
+static Color compositeTransparent(Document& doc, int x, int y) {
+  uint8_t buf[4] = {0, 0, 0, 0};
+  doc.composite(RectI{x, y, 1, 1}, buf, 1, Color{0, 0, 0, 0});
+  return Color{buf[0], buf[1], buf[2], buf[3]};
+}
+
+static Color blendPair(Blend mode, Color base, Color top) {
+  Document doc(4, 4);
+  fillLayer(doc.layer(0), base);
+  Layer* upper = doc.addLayer(LayerKind::Raster, "Mezcla");
+  fillLayer(*upper, top);
+  upper->props().blend = mode;
+  return compositeTransparent(doc, 1, 1);
+}
+
+static void testBlendModes() {
+  Color base{60, 120, 180, 255};
+  Color white{255, 255, 255, 255};
+  Color black{0, 0, 0, 255};
+
+  Color c = blendPair(Blend::Normal, base, Color{200, 40, 20, 255});
+  assert(c.r == 200 && c.g == 40 && c.b == 20 && c.a == 255);
+
+  c = blendPair(Blend::Multiply, base, white);
+  assert(std::abs(c.r - 60) <= 1 && std::abs(c.b - 180) <= 1);
+  c = blendPair(Blend::Multiply, base, black);
+  assert(c.r <= 1 && c.g <= 1 && c.b <= 1);
+
+  c = blendPair(Blend::Screen, base, black);
+  assert(std::abs(c.r - 60) <= 1 && std::abs(c.b - 180) <= 1);
+  c = blendPair(Blend::Screen, base, white);
+  assert(c.r >= 254 && c.g >= 254 && c.b >= 254);
+
+  c = blendPair(Blend::Grayscale, base, Color{255, 0, 0, 255});
+  assert(std::abs((int)c.r - (int)c.g) <= 1 && std::abs((int)c.g - (int)c.b) <= 1);
+
+  c = blendPair(Blend::Erase, base, Color{0, 0, 0, 255});
+  assert(c.a == 0);
+}
+
+static void testEightLayersDeterministic() {
+  Document doc(320, 320);
+  for (int i = 0; i < 8; ++i) {
+    Layer* layer = i == 0 ? doc.active() : doc.addLayer(LayerKind::Raster, "Capa");
+    for (int y = 0; y < 320; y += 4)
+      for (int x = 0; x < 320; x += 4)
+        layer->pixels().set(x + (i % 3), y, Color{(uint8_t)(20 * i + 40), 90, 160, 120});
+    layer->props().opacity = 0.3f + 0.08f * i;
+    layer->props().blend = static_cast<Blend>(i % 5);
+  }
+  assert(doc.layerCount() == 8);
+
+  RectI r{16, 16, 96, 96};
+  std::vector<uint8_t> a((size_t)r.w * r.h * 4), b((size_t)r.w * r.h * 4);
+  doc.composite(r, a.data(), r.w, Color{0, 0, 0, 0});
+  doc.composite(r, b.data(), r.w, Color{0, 0, 0, 0});
+  assert(a == b);
+
+  Layer& top = doc.layer(7);
+  Color before = top.pixels().get(100, 100);
+  top.pixels().set(100, 100, Color{250, 10, 10, 255});
+  doc.bumpRevision();
+  std::vector<uint8_t> c((size_t)r.w * r.h * 4);
+  doc.composite(r, c.data(), r.w, Color{0, 0, 0, 0});
+  assert(c != a);
+  top.pixels().set(100, 100, before);
+}
+
+static void testHistoryCoalesce() {
+  Document doc(8, 8);
+  DocumentHistory history;
+  LayerProps props = doc.layer(0).props();
+  for (int i = 1; i <= 10; ++i) {
+    props.opacity = i / 10.0f;
+    assert(history.setProps(doc, 0, props));
+  }
+  assert(history.undoSize() == 1);
+  assert(std::abs(doc.layer(0).props().opacity - 1.0f) < 0.001f);
+  assert(history.undo(doc));
+  assert(doc.layer(0).props().opacity == 1.0f);
+  assert(history.undoSize() == 0);
+}
+
 static void testCompositeRegionOffset() {
   Document doc(200, 160);
   fillLayer(doc.layer(0), Color{20, 40, 60, 255});
@@ -490,6 +573,9 @@ int main() {
   testLayerMask();
   testDocumentHistory();
   testDuplicateLayer();
+  testBlendModes();
+  testEightLayersDeterministic();
+  testHistoryCoalesce();
   testCompositeRegionOffset();
   testDocumentRoundTrip();
   std::puts("core_test: OK");

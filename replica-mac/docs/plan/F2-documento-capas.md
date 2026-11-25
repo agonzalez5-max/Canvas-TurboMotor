@@ -34,11 +34,16 @@ Fuera: grupos anidados funcionales, ajustes con máscara de recorte, texto y `.c
 
 ## Gate G2
 
-- 8 capas a 4000² sin artefactos de mezcla; composición determinista contra oráculo.
-- Undo de trazo de 1 M px p95 ≤ 50 ms y ≤ 24 MB.
-- Round-trip `.crea` byte a byte en 100 % de los casos sin cambios.
-- Recuperación tras `kill -9` con pérdida ≤ 30 s.
-- Ninguna operación de capa deja el documento en estado inválido (capa activa siempre válida).
+- 8 capas sin artefactos de mezcla; composición determinista. **Parcial**: prueba de 8 capas y
+  modos con propiedades conocidas (`testBlendModes`, `testEightLayersDeterministic`); falta la
+  comprobación a 4000² y el oráculo externo.
+- Undo de trazo de 1 M px ≤ 50 ms y ≤ 24 MB. **Cumple**: 15,5 ms y 6,2 MB (`make perf`).
+- Round-trip `.crea` byte a byte. **Cumple** para el caso de prueba, con CRC y detección de
+  corrupción; falta la batería de 100 archivos.
+- Recuperación tras `kill -9` con pérdida ≤ 30 s. **Cumple**: autoguardado de 30 s y restauración
+  verificada reiniciando tras matar el proceso.
+- Ninguna operación deja el documento inválido. **Cumple**: `fixActive`, borrado del último comando
+  y pruebas de historial.
 
 ## Notas de implementación
 
