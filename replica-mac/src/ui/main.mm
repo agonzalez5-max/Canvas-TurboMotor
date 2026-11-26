@@ -4,6 +4,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
+#include <execinfo.h>
+#include <signal.h>
+#include <unistd.h>
 
 #import "CanvasView.h"
 #import "Localize.h"
@@ -168,6 +172,54 @@
 
 @end
 
+// Botón con anillo de foco dibujado por él mismo: el anillo del sistema no se
+// ve sobre fondos con capa y tampoco sale en las capturas del canvas.
+@interface RingButton : NSButton
+@end
+
+@implementation RingButton
+
+- (instancetype)initWithFrame:(NSRect)frame {
+  self = [super initWithFrame:frame];
+  if (self) self.focusRingType = NSFocusRingTypeNone;
+  return self;
+}
+
+- (BOOL)becomeFirstResponder {
+  BOOL ok = [super becomeFirstResponder];
+  [self setNeedsDisplay:YES];
+  return ok;
+}
+
+- (BOOL)resignFirstResponder {
+  BOOL ok = [super resignFirstResponder];
+  [self setNeedsDisplay:YES];
+  return ok;
+}
+
+- (void)drawRect:(NSRect)dirtyRect {
+  (void)dirtyRect;
+  [super drawRect:self.bounds];
+  if (self.window.firstResponder != self || !self.window.isKeyWindow) return;
+  // Los botones con capa recortan fuera de sus límites: ahí el anillo va dentro.
+  CGFloat inset = self.bordered ? -2.5 : 1.0;
+  NSRect ring = NSInsetRect(self.bounds, inset, inset);
+  NSBezierPath* path = [NSBezierPath bezierPathWithRoundedRect:ring xRadius:6 yRadius:6];
+  path.lineWidth = 2;
+  [NSColor.keyboardFocusIndicatorColor setStroke];
+  [path stroke];
+}
+
+@end
+
+// Igual que RingButton, para las casillas: el anillo se dibuja siempre que
+// tengan el foco, también sobre filas de capa con fondo.
+@interface RingCheckbox : RingButton
+@end
+
+@implementation RingCheckbox
+@end
+
 @interface AppDelegate : NSObject <NSApplicationDelegate>
 @property(nonatomic, strong) NSWindow* window;
 @property(nonatomic, strong) CanvasView* canvas;
@@ -207,6 +259,11 @@
 @property(nonatomic, strong) NSWindow* prefsSheet;
 @property(nonatomic) BOOL terminating;
 @property(nonatomic, strong) NSScrollView* inspectorScroll;
+// Vistas retiradas que sobreviven un ciclo: si el clic que dispara el refresco
+// destruyera su propio botón, AppKit acabaría liberándolo durante el evento.
+@property(nonatomic, strong) NSMutableArray<NSView*>* retired;
+@property(nonatomic, strong) NSMutableArray<NSView*>* keyChain;
+@property(nonatomic) BOOL keyLoopScheduled;
 @property(nonatomic, strong) NSStackView* swatchGrid;
 @property(nonatomic, strong) NSStackView* swatchRow;
 @property(nonatomic, strong) NSWindow* sizeSheet;
@@ -380,10 +437,13 @@
   ]];
 
   self.window.contentView = root;
+  self.window.autorecalculatesKeyViewLoop = NO;
+  self.retired = [NSMutableArray array];
   [self.window makeKeyAndOrderFront:nil];
   [NSApp activateIgnoringOtherApps:YES];
   [self.window makeFirstResponder:self.canvas];
   [self.canvas fitToWindow];
+  [self buildKeyLoop];
   [self syncToolButtons];
   [self syncControls];
 
@@ -603,8 +663,17 @@
   return l;
 }
 
+- (NSButton*)checkbox:(NSString*)title action:(SEL)action {
+  NSButton* b = [RingCheckbox buttonWithTitle:title target:self action:action];
+  b.buttonType = NSButtonTypeSwitch;
+  b.controlSize = NSControlSizeSmall;
+  b.font = [NSFont systemFontOfSize:11];
+  if (title.length) b.accessibilityLabel = title;
+  return b;
+}
+
 - (NSButton*)textButton:(NSString*)title action:(SEL)action {
-  NSButton* b = [NSButton buttonWithTitle:title target:self action:action];
+  NSButton* b = [RingButton buttonWithTitle:title target:self action:action];
   b.bezelStyle = NSBezelStyleRounded;
   b.controlSize = NSControlSizeSmall;
   b.accessibilityLabel = title;
@@ -615,9 +684,9 @@
   NSImage* image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:tip];
   NSButton* b;
   if (image) {
-    b = [NSButton buttonWithImage:image target:self action:@selector(toolSelected:)];
+    b = [RingButton buttonWithImage:image target:self action:@selector(toolSelected:)];
   } else {
-    b = [NSButton buttonWithTitle:[tip substringToIndex:1] target:self action:@selector(toolSelected:)];
+    b = [RingButton buttonWithTitle:[tip substringToIndex:1] target:self action:@selector(toolSelected:)];
   }
   b.tag = tag;
   b.bezelStyle = NSBezelStyleRegularSquare;
@@ -733,6 +802,7 @@
   NSPopUpButton* preset = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 220, 22) pullsDown:NO];
   preset.target = self;
   preset.action = @selector(brushPresetChanged:);
+  preset.accessibilityLabel = L(@"Preset de pincel");
   [preset.widthAnchor constraintEqualToConstant:220].active = YES;
   self.presetPopup = preset;
   [stack addArrangedSubview:preset];
@@ -776,10 +846,8 @@
   [paperRow addArrangedSubview:loadPaper];
   [paperRow addArrangedSubview:clearPaper];
   [stack addArrangedSubview:paperRow];
-  NSButton* follow = [NSButton checkboxWithTitle:L(@"El ángulo sigue el trazo")
-                                          target:self
-                                          action:@selector(angleFollowChanged:)];
-  follow.font = [NSFont systemFontOfSize:11];
+  NSButton* follow = [self checkbox:L(@"El ángulo sigue el trazo")
+                             action:@selector(angleFollowChanged:)];
   self.followButton = follow;
   [stack addArrangedSubview:follow];
 
@@ -871,10 +939,8 @@
   [stack addArrangedSubview:sepFill];
   [stack addArrangedSubview:[self label:L(@"RELLENO") size:10 mono:YES]];
   [self addSliderRow:@"Tolerancia" action:@selector(fillToleranceChanged:) min:0 max:1 value:0.12 key:13 to:stack];
-  self.fillReferenceButton = [NSButton checkboxWithTitle:L(@"Usar capa de abajo")
-                                                   target:self
-                                                   action:@selector(fillReferenceChanged:)];
-  self.fillReferenceButton.controlSize = NSControlSizeSmall;
+  self.fillReferenceButton = [self checkbox:L(@"Usar capa de abajo")
+                                    action:@selector(fillReferenceChanged:)];
   [stack addArrangedSubview:self.fillReferenceButton];
 
   NSBox* sep1 = [NSBox new];
@@ -1044,10 +1110,8 @@
   [selRow4 addArrangedSubview:[self textButton:L(@"Aplicar") action:@selector(commitTransformAction:)]];
   [selRow4 addArrangedSubview:[self textButton:L(@"Cancelar") action:@selector(cancelTransformAction:)]];
   [stack addArrangedSubview:selRow4];
-  self.quickMaskButton = [NSButton checkboxWithTitle:L(@"Máscara rápida")
-                                              target:self
-                                              action:@selector(quickMaskAction:)];
-  self.quickMaskButton.controlSize = NSControlSizeSmall;
+  self.quickMaskButton = [self checkbox:L(@"Máscara rápida")
+                                action:@selector(quickMaskAction:)];
   [stack addArrangedSubview:self.quickMaskButton];
 
   NSBox* sepSel = [NSBox new];
@@ -1138,12 +1202,18 @@
   return panel;
 }
 
+- (void)retire:(NSArray<NSView*>*)views {
+  [self clearKeyChain];
+  [self.retired removeAllObjects];
+  for (NSView* v in views) {
+    [self.retired addObject:v];
+    [v removeFromSuperview];
+  }
+}
+
 - (void)reloadLayers {
   if (!self.layerList) return;
-  for (NSView* view in [self.layerList.arrangedSubviews copy]) {
-    [self.layerList removeArrangedSubview:view];
-    [view removeFromSuperview];
-  }
+  [self retire:self.layerList.arrangedSubviews];
   int count = [self.canvas layerCount];
   int active = [self.canvas activeLayerIndex];
   for (int i = count - 1; i >= 0; --i) {
@@ -1174,7 +1244,7 @@
       if ([weakRows.canvas moveLayerFrom:(int)row to:to]) [weakRows reloadLayers];
     };
     [top addArrangedSubview:grip];
-    NSButton* eye = [NSButton checkboxWithTitle:@"" target:self action:@selector(layerVisibility:)];
+    NSButton* eye = [self checkbox:@"" action:@selector(layerVisibility:)];
     eye.tag = i;
     eye.state = [self.canvas layerVisibleAtIndex:i] ? NSControlStateValueOn : NSControlStateValueOff;
     eye.accessibilityLabel = [NSString stringWithFormat:@"%@ %d", L(@"Visible"), (int)i + 1];
@@ -1191,7 +1261,7 @@
     name.accessibilityLabel = [NSString stringWithFormat:@"%@ %d", L(@"Nombre de capa"), (int)i + 1];
     [name.widthAnchor constraintGreaterThanOrEqualToConstant:130].active = YES;
     [top addArrangedSubview:name];
-    NSButton* pick = [NSButton buttonWithTitle:@"⬚" target:self action:@selector(selectLayer:)];
+    NSButton* pick = [RingButton buttonWithTitle:@"⬚" target:self action:@selector(selectLayer:)];
     pick.tag = i;
     pick.bordered = NO;
     pick.toolTip = L(@"Seleccionar capa");
@@ -1227,7 +1297,7 @@
     [opacity.widthAnchor constraintEqualToConstant:62].active = YES;
     [bottom addArrangedSubview:opacity];
 
-    NSButton* mask = [NSButton checkboxWithTitle:@"◐" target:self action:@selector(layerMask:)];
+    NSButton* mask = [self checkbox:@"◐" action:@selector(layerMask:)];
     mask.tag = i;
     mask.state = [self.canvas layerHasMaskAtIndex:i] ? NSControlStateValueOn : NSControlStateValueOff;
     mask.accessibilityLabel = [NSString stringWithFormat:@"%@ %d", L(@"Máscara de capa"), (int)i + 1];
@@ -1238,6 +1308,7 @@
 
     [self.layerList addArrangedSubview:row];
   }
+  [self scheduleKeyLoop];
 }
 
 - (void)layerVisibility:(NSButton*)sender {
@@ -1522,8 +1593,7 @@
 
   for (NSUInteger i = 0; i < names.count; ++i) {
     CGFloat y = sheetHeight - 58 - 30 * i;
-    NSButton* b = [NSButton checkboxWithTitle:L(names[i]) target:self
-                                       action:@selector(toolSwitchChanged:)];
+    NSButton* b = [self checkbox:L(names[i]) action:@selector(toolSwitchChanged:)];
     b.tag = (NSInteger)i;
     b.frame = NSMakeRect(16, y, 200, 22);
     BOOL visible = YES;
@@ -1534,14 +1604,14 @@
     [content addSubview:b];
   }
 
-  NSButton* all = [NSButton buttonWithTitle:L(@"Mostrar todas") target:self
+  NSButton* all = [RingButton buttonWithTitle:L(@"Mostrar todas") target:self
                                      action:@selector(showAllTools:)];
   all.frame = NSMakeRect(16, 16, 130, 26);
   all.bezelStyle = NSBezelStyleRounded;
   all.controlSize = NSControlSizeSmall;
   all.accessibilityLabel = L(@"Mostrar todas");
   [content addSubview:all];
-  NSButton* close = [NSButton buttonWithTitle:L(@"Cerrar") target:self
+  NSButton* close = [RingButton buttonWithTitle:L(@"Cerrar") target:self
                                        action:@selector(closeToolSheet:)];
   close.frame = NSMakeRect(226, 16, 78, 26);
   close.bezelStyle = NSBezelStyleRounded;
@@ -1624,8 +1694,9 @@
 - (void)contractSelectionAction:(id)sender { [self.canvas contractSelection]; }
 
 - (void)reloadHistory {
-  for (NSView* v in self.historyStack.arrangedSubviews) [self.historyStack removeArrangedSubview:v];
-  for (NSView* v in self.historyStack.subviews) [v removeFromSuperview];
+  CFTimeInterval t0 = CACurrentMediaTime();
+  if (getenv("CSP_KEYTRACE")) fprintf(stderr, "reloadHistory\n");
+  [self retire:self.historyStack.arrangedSubviews];
   NSInteger total = [self.canvas historyCount];
   NSInteger redo = [self.canvas redoCount];
   NSInteger from = MAX(0, total - 40);
@@ -1659,6 +1730,9 @@
       scrollToPoint:NSMakePoint(0, 0)];
   [self.historyStack.enclosingScrollView reflectScrolledClipView:
       self.historyStack.enclosingScrollView.contentView];
+  if (getenv("CSP_KEYTRACE"))
+    fprintf(stderr, "historial: %.1f ms\n", (CACurrentMediaTime() - t0) * 1000);
+  [self scheduleKeyLoop];
 }
 
 - (void)jumpHistory:(NSButton*)sender {
@@ -1713,13 +1787,61 @@
   [self applyTheme:theme];
 }
 
+// Recorre el árbol en orden de lectura y encadena el foco para que Tab nunca se
+// atasque en un campo; las etiquetas y los separadores quedan fuera.
+- (void)collectFocusable:(NSView*)view into:(NSMutableArray<NSView*>*)out {
+  for (NSView* sub in view.subviews) {
+    if (sub.hidden) continue;
+    BOOL focusable = sub.acceptsFirstResponder;
+    if ([sub isKindOfClass:NSTextField.class] && ![((NSTextField*)sub) isEditable])
+      focusable = NO;
+    if ([sub isKindOfClass:NSScroller.class] || [sub isKindOfClass:NSBox.class])
+      focusable = NO;
+    if (focusable) [out addObject:sub];
+    [self collectFocusable:sub into:out];
+  }
+}
+
+// La cadena de AppKit usa punteros assign: se suelta antes de destruir vistas.
+- (void)clearKeyChain {
+  for (NSView* v in self.keyChain) v.nextKeyView = nil;
+  [self.keyChain removeAllObjects];
+}
+
+- (void)buildKeyLoop {
+  CFTimeInterval t0 = CACurrentMediaTime();
+  NSMutableArray<NSView*>* views = [NSMutableArray array];
+  [self collectFocusable:self.window.contentView into:views];
+  if (views.count < 2) return;
+  self.keyChain = views;
+  for (NSUInteger i = 0; i < views.count; ++i)
+    views[i].nextKeyView = views[(i + 1) % views.count];
+  if (getenv("CSP_KEYTRACE"))
+    fprintf(stderr, "loop: %zu vistas %.1f ms\n", views.count,
+            (CACurrentMediaTime() - t0) * 1000);
+}
+
+// reunir el recálculo fuera del evento que reconstruyó la interfaz
+- (void)scheduleKeyLoop {
+  if (self.keyLoopScheduled) return;
+  self.keyLoopScheduled = YES;
+  __weak AppDelegate* weakSelf = self;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MSEC),
+                 dispatch_get_main_queue(), ^{
+                   weakSelf.keyLoopScheduled = NO;
+                   [weakSelf buildKeyLoop];
+                 });
+}
+
 - (void)rebuildInspector {
   if (!self.inspectorView.superview) return;
+  [self clearKeyChain];
   NSView* fresh = [self buildInspector];
   NSStackView* columns = (NSStackView*)self.inspectorView.superview;
   [self.inspectorView removeFromSuperview];
   [columns addArrangedSubview:fresh];
   self.inspectorView = fresh;
+  [self scheduleKeyLoop];
   [self reloadHistory];
   [self reloadPresets];
   [self reloadLayers];
@@ -1830,7 +1952,7 @@
   scroll.documentView = doc;
   [kv addSubview:scroll];
 
-  NSButton* reset = [NSButton buttonWithTitle:L(@"Restablecer atajos")
+  NSButton* reset = [RingButton buttonWithTitle:L(@"Restablecer atajos")
                                        target:self
                                        action:@selector(resetShortcuts:)];
   reset.bezelStyle = NSBezelStyleRounded;
@@ -1838,7 +1960,7 @@
   reset.accessibilityLabel = L(@"Restablecer atajos");
   [kv addSubview:reset];
 
-  NSButton* closePrefs = [NSButton buttonWithTitle:L(@"Cerrar") target:self
+  NSButton* closePrefs = [RingButton buttonWithTitle:L(@"Cerrar") target:self
                                             action:@selector(closePrefsSheet:)];
   closePrefs.bezelStyle = NSBezelStyleRounded;
   closePrefs.frame = NSMakeRect(420, 12, 76, 26);
@@ -2059,9 +2181,7 @@
 }
 
 - (void)rebuildSwatches {
-  for (NSView* v in self.swatchGrid.arrangedSubviews)
-    [self.swatchGrid removeArrangedSubview:v];
-  for (NSView* v in self.swatchGrid.subviews) [v removeFromSuperview];
+  [self retire:self.swatchGrid.arrangedSubviews];
   NSArray<NSString*>* list = [self swatchList];
   NSStackView* row = nil;
   for (NSUInteger i = 0; i < list.count; ++i) {
@@ -2072,7 +2192,7 @@
       [self.swatchGrid addArrangedSubview:row];
     }
     NSString* hex = list[i];
-    NSButton* b = [NSButton buttonWithTitle:@"" target:self action:@selector(swatchClicked:)];
+    NSButton* b = [RingButton buttonWithTitle:@"" target:self action:@selector(swatchClicked:)];
     b.bordered = NO;
     b.wantsLayer = YES;
     b.layer.cornerRadius = 3;
@@ -2093,6 +2213,7 @@
                                                  alpha:1.0].CGColor;
     [row addArrangedSubview:b];
   }
+  [self scheduleKeyLoop];
 }
 
 - (void)swatchClicked:(NSButton*)sender {
@@ -2307,14 +2428,14 @@
   orient.accessibilityLabel = L(@"Orientación");
   [content addSubview:orient];
 
-  NSButton* cancel = [NSButton buttonWithTitle:L(@"Cancelar") target:self
+  NSButton* cancel = [RingButton buttonWithTitle:L(@"Cancelar") target:self
                                         action:@selector(cancelSizeSheet:)];
   cancel.bezelStyle = NSBezelStyleRounded;
   cancel.controlSize = NSControlSizeSmall;
   cancel.frame = NSMakeRect(180, 20, 90, 30);
   cancel.keyEquivalent = @"\e";
   [content addSubview:cancel];
-  NSButton* ok = [NSButton buttonWithTitle:replace ? L(@"Crear") : L(@"Aplicar")
+  NSButton* ok = [RingButton buttonWithTitle:replace ? L(@"Crear") : L(@"Aplicar")
                                     target:self
                                     action:@selector(applySizeSheet:)];
   ok.bezelStyle = NSBezelStyleRounded;
@@ -2466,8 +2587,26 @@
 
 @end
 
+// CSP_CRASHBT=1: al recibir una señal imprime la pila con símbolos, para
+// diagnosticar caídas donde el informe del sistema no llega.
+static void crashBacktrace(int sig) {
+  void* frames[64];
+  int n = backtrace(frames, 64);
+  const char* head = "\n--- pila por señal ---\n";
+  ssize_t r = write(STDERR_FILENO, head, strlen(head));
+  (void)r;
+  backtrace_symbols_fd(frames, n, STDERR_FILENO);
+  signal(sig, SIG_DFL);
+  raise(sig);
+}
+
 int main(int argc, const char* argv[]) {
   @autoreleasepool {
+    if (getenv("CSP_CRASHBT")) {
+      signal(SIGSEGV, crashBacktrace);
+      signal(SIGBUS, crashBacktrace);
+      signal(SIGABRT, crashBacktrace);
+    }
     NSApplication* app = NSApplication.sharedApplication;
     AppDelegate* delegate = [AppDelegate new];
     app.delegate = delegate;

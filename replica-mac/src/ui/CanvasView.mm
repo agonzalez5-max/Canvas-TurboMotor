@@ -192,6 +192,23 @@ static NSColor* colorFromColor(Color c) {
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent*)event { (void)event; return YES; }
 
+// El lienzo es un único elemento accesible: se anuncia su tamaño, el zoom y la
+// herramienta activa, y las teclas de dibujo siguen funcionando con él enfocado.
+- (BOOL)isAccessibilityElement { return YES; }
+- (NSString*)accessibilityRole { return NSAccessibilityGroupRole; }
+- (NSString*)accessibilityLabel { return L(@"Lienzo"); }
+- (NSString*)accessibilityValue {
+  return [NSString stringWithFormat:@"%d × %d, %d %%, %@", self.canvasWidth, self.canvasHeight,
+                                    (int)llround(self.zoom * 100), self.toolName];
+}
+- (NSString*)accessibilityHelp {
+  return L(@"Dibuja aquí; flechas y Tab siguen disponibles.");
+}
+- (void)notifyAccessibilityValue {
+  if (!NSApp.isActive) return;
+  NSAccessibilityPostNotification(self, NSAccessibilityValueChangedNotification);
+}
+
 - (void)updateTrackingAreas {
   [super updateTrackingAreas];
   if (_tracking) [self removeTrackingArea:_tracking];
@@ -646,6 +663,7 @@ static NSColor* colorFromColor(Color c) {
   if (tool == _tool) return;
   if (_transforming) [self commitTransform];
   _tool = tool;
+  [self notifyAccessibilityValue];
   switch (tool) {
     case CanvasToolBrush:
     case CanvasToolLine:
@@ -1103,6 +1121,7 @@ static NSColor* colorFromColor(Color c) {
   RectI r = (_selection && _selection->active()) ? _selection->bounds() : _doc->bounds();
   r = r.intersected(_doc->bounds());
   if (r.empty()) return;
+  CFTimeInterval f0 = CACurrentMediaTime();
   _undo->snapshot(layer->pixels(), r);
   FilterParams p;
   p.a = (float)a;
@@ -1110,8 +1129,13 @@ static NSColor* colorFromColor(Color c) {
   p.c = (float)c;
   p.seed = (uint32_t)Stats::nowNs();
   applyFilter(layer->pixels(), r, static_cast<FilterKind>(kind), p, [self clipMask]);
+  if (getenv("CSP_KEYTRACE"))
+    fprintf(stderr, "filtro: %.0f ms (%d x %d)\n", (CACurrentMediaTime() - f0) * 1000, r.w, r.h);
   _cacheRevision = 0;
+  CFTimeInterval f1 = CACurrentMediaTime();
   [self pushHistory:'p' layer:layer label:@"Filtro"];
+  if (getenv("CSP_KEYTRACE"))
+    fprintf(stderr, "historial empuje: %.0f ms\n", (CACurrentMediaTime() - f1) * 1000);
   [self setNeedsDisplay:YES];
   [self notify];
 }
@@ -1415,6 +1439,7 @@ static NSColor* colorFromColor(Color c) {
   [self clampCamera];
   if (self.onViewChanged) self.onViewChanged();
   [self notify];
+  [self notifyAccessibilityValue];
 }
 
 - (void)clampCamera {
@@ -2624,6 +2649,10 @@ static NSColor* colorFromColor(Color c) {
     return;
   }
   [super keyDown:event];
+  if (getenv("CSP_KEYLOOP") && event.keyCode == 48)
+    fprintf(stderr, "tab en canvas -> fr=%s next=%s\n",
+            NSStringFromClass(self.window.firstResponder.class).UTF8String,
+            NSStringFromClass(self.nextKeyView.class).UTF8String);
 }
 
 - (void)keyUp:(NSEvent*)event {

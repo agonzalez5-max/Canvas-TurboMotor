@@ -34,6 +34,19 @@ Objetivo: que la app se pueda usar sin conocer atajos, con una superficie comple
 - **i18n** es/en en menús, inspector, barra de estado y avisos.
 - **Botones de capa con nombre**: +, ⧉, −, ↑ y ↓ anuncian «Nueva capa», «Duplicar
   capa», «Eliminar capa», «Subir capa» y «Bajar capa» en vez de un símbolo.
+- **Panel de color propio**: campo hexadecimal, componentes R/G/B y muestras en
+  cuadrícula; una muestra aplica el color y «+ Muestra» guarda el actual. Las muestras
+  persisten en `NSUserDefaults`, así que el panel es útil entre sesiones.
+- **Barra configurable**: Herramientas → «Configurar barra…» permite ocultar cualquier
+  herramienta del raíl y «Mostrar todas» lo restaura; la elección se guarda y los atajos
+  de las herramientas ocultas siguen funcionando.
+- **Capas por arrastre**: cada fila lleva un asa ≡; arrastrar 14 px mueve la capa una
+  posición, con undo normal.
+- **Foco de teclado completo**: Tab y ⇧Tab recorren todos los controles en orden de
+  lectura, un anillo propio marca el foco (también sobre fondos con capa) y el lienzo
+  entra en el ciclo como un elemento más.
+- **Lienzo accesible**: se anuncia como «Lienzo» con su tamaño, zoom y herramienta, y
+  avisa del cambio de valor al hacer zoom o cambiar de herramienta.
 - **Auditoría de accesibilidad** integrada: `CSP_A11Y_AUDIT=1` recorre la ventana visible
   (o la hoja abierta) y cuenta controles sin etiqueta.
 
@@ -53,6 +66,15 @@ Objetivo: que la app se pueda usar sin conocer atajos, con una superficie comple
   hojas de diálogo heredan esa apariencia y su fondo se pinta en capa para que las capturas
   no salgan lavadas.
 
+- El anillo de foco se dibuja en el propio control y por dentro cuando el botón tiene
+  capa, porque el anillo del sistema no se compone sobre fondos con capa y no aparece en
+  las capturas del canvas.
+- La cadena de foco se rehace antes de destruir vistas: `nextKeyView` es `assign`, así que
+  un inspector reconstruido dejaba punteros colgando y Tab provocaba un SIGSEGV en
+  `objc_release`.
+- El lienzo no se deja como primer elemento del ciclo: Tab desde él entra por el primer
+  control del raíl en vez de recorrer la barra de estado al revés.
+
 ## Verificación
 
 - `testFillReference`: el relleno no cruza el marco de la referencia, no pinta su borde y
@@ -62,7 +84,13 @@ Objetivo: que la app se pueda usar sin conocer atajos, con una superficie comple
 - Capturas: simetría espejada, perspectiva recta, máscara rápida con selección importada,
   diálogo de lienzo y preferencias en ambos idiomas.
 - `CSP_A11Y_AUDIT` sobre la ventana principal, la hoja de preferencias y la de lienzo: 0
-  controles sin etiqueta.
+  controles sin etiqueta (119 y 22 controles revisados).
+- Recorrido de foco con teclado: 120 pulsaciones de Tab sin caídas; el lienzo se anuncia
+  «Lienzo, 2400 × 1800, 38 %, Pincel»; ⇧Tab retrocede al control anterior.
+- Muestras: el valor guardado en `swatches` tras «+ Muestra» es un hex válido; el anillo
+  de foco se ve sobre la muestra enfocada.
+- Herramientas ocultas: al desmarcar «Varita» en el diálogo, `hiddenTools` guarda su tag y
+  el botón desaparece del raíl sin perder el atajo.
 
 ## Tarea guiada (sin teclado)
 
@@ -75,10 +103,30 @@ Recorrido que define la aceptación, todo con ratón y controles visibles:
 
 Cada paso son dos o tres clics; el presupuesto de 3 minutos deja margen holgado.
 
+## Estado al cierre del 25 de noviembre
+
+- La cadena de foco manual se sustituyó por un cálculo propio que se rehace fuera del
+  evento que reconstruye la interfaz (`scheduleKeyLoop`, 60 ms después) y que suelta los
+  enlaces antes de destruir vistas. Con `autorecalculatesKeyViewLoop = YES` los punteros
+  colgaban y la app moría al filtrar.
+- `retire:` conserva hasta el siguiente refresco las vistas retiradas: el clic que dispara
+  el refresco podía destruir su propio botón y AppKit lo liberaba dentro del evento.
+- El coste de reconstruir la cadena es 0,1–0,2 ms con 103–113 vistas; el filtro sepia
+  tarda 43 ms en 2400 × 1800. Ninguno explica las esperas.
+- La espera real la produce la automatización: `whose title is …` recorre el árbol de
+  accesibilidad entero y, con las filas de capas e historial ya pobladas, cada consulta
+  tarda segundos o falla con el proceso ocupado. Las pulsaciones de la tarea guiada pasan
+  a usar la barra de menús (árbol pequeño, mismos `action`): las mismas tres capas, el
+  filtro y la exportación en 7,5 s de reloj.
+- Queda un fallo intermitente por confirmar: tras el clic de menú del filtro, con tres
+  capas, alguna consulta AX devuelve «no puede obtenerse process». La app sigue viva y
+  responde en cuanto se repite la consulta; el reintento con espera ya está en el guion.
+
 ## Pendiente
 
-- Cronometrar la tarea guiada con reloj en mano (el entorno no tiene permiso de
-  Accesibilidad para automatizar clics).
-- Pasada manual con VoiceOver (orden de foco y anuncios de estado).
+- Cerrar el run limpio de la tarea guiada que escriba `~/Documents/tarea-f5.png` y
+  cronometrarlo entero (la ida hasta la exportación ya son 7,5 s).
+- Confirmar que la consulta AX posterior a un menú no se atasca con capas y filtro.
+- Repaso con VoiceOver de los anuncios de estado (el orden de foco ya está resuelto).
 - Gate con tableta física.
 - El diseño propio de la interfaz llegará después; esta superficie es deliberadamente neutra.
