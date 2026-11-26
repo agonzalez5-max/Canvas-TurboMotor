@@ -330,6 +330,17 @@
       [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
       NSData* png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
       [png writeToFile:[NSString stringWithUTF8String:snapshot] atomically:YES];
+      if (std::getenv("CSP_SNAPSHOT_CPU")) {
+        // Segundo disparo forzando la CPU en el mismo proceso: mismo estado, dos rutas.
+        [self.canvas forceCpu:YES];
+        [self.canvas setNeedsDisplay:YES];
+        [self.canvas displayIfNeeded];
+        NSBitmapImageRep* rep2 = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+        [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep2];
+        NSData* png2 = [rep2 representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        [png2 writeToFile:[NSString stringWithUTF8String:std::getenv("CSP_SNAPSHOT_CPU")]
+                atomically:YES];
+      }
       [NSApp terminate:nil];
     });
   }

@@ -8,10 +8,10 @@ OBJ      := $(patsubst src/%.cpp,$(OBJDIR)/%.o,$(SRC_CPP)) $(patsubst src/%.mm,$
 ARCHS    ?= -arch arm64
 CXXFLAGS := -std=c++17 -O2 -g -Wall -Wextra -Wno-unused-parameter -Isrc -MMD -MP
 OBJCFLAGS:= -fobjc-arc -fmodules
-LDFLAGS  := -framework Cocoa -framework QuartzCore -framework UniformTypeIdentifiers -lz
+LDFLAGS  := -framework Cocoa -framework QuartzCore -framework UniformTypeIdentifiers -framework Metal -framework CoreVideo -lz
 SIGN_ID  ?= -
 
-.PHONY: all app run clean check test perf selftest bench gate
+.PHONY: all app run clean check test perf selftest bench gate metal
 
 all: app
 
@@ -35,7 +35,7 @@ $(OBJDIR)/%.o: src/%.mm
 run: app
 	open $(APP)
 
-check: app test
+check: app test metal
 	tests/smoke.sh
 
 test: build/core_test
@@ -44,6 +44,17 @@ test: build/core_test
 build/core_test: tests/core_test.cpp $(filter-out %main.o,$(OBJ))
 	@mkdir -p build
 	$(CXX) $(ARCHS) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
+
+metal: build/metal_compare build/metal_perf
+	./build/metal_compare
+
+build/metal_compare: tests/metal_compare.mm $(filter-out %main.o,$(OBJ))
+	@mkdir -p build
+	$(CXX) $(ARCHS) $(CXXFLAGS) $(OBJCFLAGS) tests/metal_compare.mm $(filter-out %main.o,$(OBJ)) -o $@ $(LDFLAGS)
+
+build/metal_perf: tests/metal_perf.mm $(filter-out %main.o,$(OBJ))
+	@mkdir -p build
+	$(CXX) $(ARCHS) $(CXXFLAGS) $(OBJCFLAGS) tests/metal_perf.mm $(filter-out %main.o,$(OBJ)) -o $@ $(LDFLAGS)
 
 perf: build/perf_stamp
 	./build/perf_stamp

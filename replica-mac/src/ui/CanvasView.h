@@ -115,6 +115,7 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 - (void)newCanvasWithWidth:(int)width height:(int)height;
 - (void)resizeCanvasToWidth:(int)width height:(int)height;
 
+- (void)forceCpu:(BOOL)value;
 - (void)renderThumbnailInto:(void*)rgba maxWidth:(int)maxW maxHeight:(int)maxH
                    outWidth:(int*)outW outHeight:(int*)outH;
 - (void)getVisibleCanvasRect:(void*)rect;

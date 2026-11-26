@@ -13,6 +13,7 @@
 #include "core/Document.h"
 #include "core/BrushPresets.h"
 #include "core/TextureAtlas.h"
+#import "MetalCompositor.h"
 #include "core/DocumentHistory.h"
 #include "core/DocumentIO.h"
 #include "core/Shapes.h"
@@ -87,6 +88,12 @@ static NSColor* colorFromColor(Color c) {
   uint64_t _bgRevision;
   CGImageRef _fgImage;
   uint64_t _fgRevision;
+  MetalCompositor* _metal;
+  BOOL _forceCpu;
+  int _gpuLayers;
+  int _gpuTiles;
+  BOOL _gpu;
+  double _gpuMs;
   BOOL _dirty;
 }
 @end
@@ -103,6 +110,8 @@ static NSColor* colorFromColor(Color c) {
     _queue = std::make_unique<SampleQueue>(8192);
     _engine = std::make_unique<StrokeEngine>();
 
+    _forceCpu = getenv("CSP_CPU") != nullptr;
+    _metal = [MetalCompositor shared];
     _presetStore = std::make_unique<BrushPresetStore>();
     _presetStore->load(nullptr);
     NSString* savedPaper = [NSUserDefaults.standardUserDefaults stringForKey:@"paperTexture"];
@@ -178,6 +187,16 @@ static NSColor* colorFromColor(Color c) {
 
 // Con una sola capa visible y opaca la composición es la propia capa: se evita
 // recorrer la pila por píxel.
+- (void)forceCpu:(BOOL)value {
+  _forceCpu = value;
+}
+
+- (BOOL)anyMask {
+  for (int i = 0; i < (int)_doc->layerCount(); ++i)
+    if (_doc->layer(i).hasMask()) return YES;
+  return NO;
+}
+
 - (BOOL)singleLayerFlatten {
   if (_doc->layerCount() != 1) return NO;
   const Layer& layer = _doc->layer(0);
@@ -1182,50 +1201,50 @@ static NSColor* colorFromColor(Color c) {
     int outH = std::max(1, std::min(8192, (int)std::ceil(r.h * _zoom * renderScale)));
     RenderOptions o;
     o.checkerSize = std::min(512, std::max(3, (int)std::lround(12 * scale / _zoom)));
+    if (getenv("CSP_DIAG"))
+      fprintf(stderr, "chk=%d scale=%.2f render=%.2f zoom=%.2f out=%dx%d region=%d,%d %dx%d\n",
+              o.checkerSize, scale, renderScale, _zoom, outW, outH, r.x, r.y, r.w, r.h);
 
     BOOL cameraValid = _cacheZoom == _zoom && _cacheRotation == _rotation &&
                        _cacheScale == renderScale &&
                        NSEqualPoints(_cacheCam, _cam) && _cacheRegion.x == r.x &&
                        _cacheRegion.y == r.y && _cacheRegion.w == r.w && _cacheRegion.h == r.h;
     if (!cameraValid) {
-      for (CGImageRef* slot : {&_cacheImage, &_bgImage, &_fgImage}) {
-        if (*slot) {
-          CGImageRelease(*slot);
-          *slot = nullptr;
-        }
+      if (_cacheImage) {
+        CGImageRelease(_cacheImage);
+        _cacheImage = nullptr;
       }
-      _cacheRevision = _bgRevision = _fgRevision = 0;
+      _cacheRevision = 0;
     }
 
     int active = _doc->activeIndex();
-    int count = (int)_doc->layerCount();
     BOOL flat = [self singleLayerFlatten];
 
-    // Se cachean por separado las capas de debajo, la activa y las de encima:
-    // durante un trazo sólo cambia la activa.
-    void (^renderActive)(uint8_t*) = ^(uint8_t* buf) {
-      if (flat)
-        renderCanvasRegion(*[self layerCanvas], r, outW, outH, buf, o);
-      else
-        renderDocumentRangeRegion(*_doc, active, active + 1, r, outW, outH, buf, o);
-    };
-    [self ensureImage:&_cacheImage revision:&_cacheRevision value:_doc->revisionOf(active)
-               region:r outW:outW outH:outH scale:renderScale options:o render:renderActive];
-
-    if (!flat && active > 0) {
-      [self ensureImage:&_bgImage revision:&_bgRevision value:_doc->revisionRange(0, active)
-                 region:r outW:outW outH:outH scale:renderScale options:o
-                 render:^(uint8_t* buf) {
-                   renderDocumentRangeRegion(*_doc, 0, active, r, outW, outH, buf, o);
-                 }];
+    // GPU en reposo y a zoom suficiente. Durante un trazo manda la CPU: compone el
+    // preview del búfer de trazo y el sistema escala a 1×.
+    CGImageRef scene = nullptr;
+    BOOL gpu = _metal != nullptr && _zoom >= 0.5 && !_forceCpu && !_strokeActive &&
+               !_shapeActive && (int)_doc->layerCount() <= 16 && ![self anyMask];
+    if (gpu) {
+      MetalStats gpuStats;
+      scene = [_metal createImageForDocument:*_doc region:r outW:outW outH:outH options:o
+                                        stats:&gpuStats];
+      if (scene) {
+        _gpuLayers = gpuStats.layers;
+        _gpuMs = gpuStats.gpuMs;
+        _gpuTiles = gpuStats.uploadedTiles;
+      }
     }
-    if (!flat && active + 1 < count) {
-      [self ensureImage:&_fgImage revision:&_fgRevision
-                 value:_doc->revisionRange(active + 1, count)
-                 region:r outW:outW outH:outH scale:renderScale options:o
-                 render:^(uint8_t* buf) {
-                   renderDocumentRangeRegion(*_doc, active + 1, count, r, outW, outH, buf, o);
-                 }];
+    if (!scene) {
+      void (^renderScene)(uint8_t*) = ^(uint8_t* buf) {
+        if (flat)
+          renderCanvasRegion(*[self layerCanvas], r, outW, outH, buf, o);
+        else
+          renderDocumentRegion(*_doc, r, outW, outH, buf, o);
+      };
+      [self ensureImage:&_cacheImage revision:&_cacheRevision value:_doc->revision()
+                 region:r outW:outW outH:outH scale:renderScale options:o render:renderScene];
+      scene = _cacheImage;
     }
     _cacheRegion = r;
     _cacheZoom = _zoom;
@@ -1233,18 +1252,21 @@ static NSColor* colorFromColor(Color c) {
     _cacheScale = renderScale;
     _cacheCam = _cam;
 
-    CGContextSaveGState(ctx);
-    CGContextTranslateCTM(ctx, NSMidX(self.bounds), NSMidY(self.bounds));
-    CGContextRotateCTM(ctx, _rotation);
-    CGContextScaleCTM(ctx, _zoom, _zoom);
-    CGContextTranslateCTM(ctx, -_cam.x, -_cam.y);
-    CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
-    CGContextTranslateCTM(ctx, r.x, r.y + r.h);
-    CGContextScaleCTM(ctx, 1, -1);
-    CGImageRef images[3] = {_bgImage, _cacheImage, _fgImage};
-    for (CGImageRef image : images) {
-      if (image) CGContextDrawImage(ctx, CGRectMake(0, 0, r.w, r.h), image);
+    _gpu = gpu && scene != nullptr;
+    if (scene) {
+      CGContextSaveGState(ctx);
+      CGContextTranslateCTM(ctx, NSMidX(self.bounds), NSMidY(self.bounds));
+      CGContextRotateCTM(ctx, _rotation);
+      CGContextScaleCTM(ctx, _zoom, _zoom);
+      CGContextTranslateCTM(ctx, -_cam.x, -_cam.y);
+      CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
+      CGContextTranslateCTM(ctx, r.x, r.y + r.h);
+      CGContextScaleCTM(ctx, 1, -1);
+      CGContextDrawImage(ctx, CGRectMake(0, 0, r.w, r.h), scene);
+      CGContextRestoreGState(ctx);
     }
+    if (scene && scene != _cacheImage) CGImageRelease(scene);
+    (void)active;
     CGContextRestoreGState(ctx);
   }
 
@@ -1332,6 +1354,18 @@ static NSColor* colorFromColor(Color c) {
   };
   [text drawAtPoint:NSMakePoint(12, 10) withAttributes:attrs];
 
+  if (getenv("CSP_DIAG")) {
+    const char* mode = _gpu ? "GPU" : "CPU";
+    NSString* diag = [NSString stringWithFormat:@"%s · %d cap · %.2f ms · %d baldosas subidas",
+                                                mode, _gpuLayers, _gpuMs, _gpuTiles];
+    NSDictionary* diagAttrs = @{
+      NSFontAttributeName : [NSFont monospacedSystemFontOfSize:10 weight:NSFontWeightRegular],
+      NSForegroundColorAttributeName : [NSColor colorWithWhite:0.9 alpha:0.9],
+      NSBackgroundColorAttributeName : [NSColor colorWithWhite:0.0 alpha:0.55],
+    };
+    [diag drawAtPoint:NSMakePoint(12, 46) withAttributes:diagAttrs];
+  }
+
   NSString* metrics = [NSString
       stringWithFormat:@"p95 %.1f ms · %.0f evt/s · %.1f MB", _stats.p95FrameMs(),
                        _stats.eventsPerSecond(), [self tileCount] * 0.25];
@@ -1341,6 +1375,7 @@ static NSColor* colorFromColor(Color c) {
     NSBackgroundColorAttributeName : [NSColor colorWithWhite:0.0 alpha:0.55],
   };
   [metrics drawAtPoint:NSMakePoint(12, 28) withAttributes:metricsAttrs];
+  (void)0;
 }
 
 #pragma mark - Entrada
