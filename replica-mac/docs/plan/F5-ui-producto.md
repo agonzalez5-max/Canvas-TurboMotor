@@ -21,7 +21,11 @@ Objetivo: que la app se pueda usar sin conocer atajos, con una superficie comple
   perspectiva de un punto de fuga con abanico de rayos; el rayo se fija al empezar el trazo
   para que el pulso no salte de guía.
 - **Relleno por referencia**: la difusión lee la capa de abajo y pinta en la activa, para
-  colorear lineart sin cambiar de capa.
+  colorear lineart sin cambiar de capa. Con la semilla vacía cualquier tinta de la
+  referencia es borde sin importar la tolerancia, así que el color no se escapa por debajo
+  de un lineart casi negro; el antialias del borde se completa por debajo en un solo píxel.
+- **Historial ordenado**: el paso más reciente queda arriba y la lista vuelve al inicio al
+  refrescar; los pasos de máscara llevan su propia etiqueta y su undo/redo no toca capas.
 - **Historial visible** con etiqueta por paso y salto a cualquier estado.
 - **Preferencias**: idioma es/en, tema, y editor de atajos de una tecla con restablecer.
   Los atajos viven en `NSUserDefaults`; el lienzo los consulta antes de su tabla fija.
@@ -49,7 +53,9 @@ Objetivo: que la app se pueda usar sin conocer atajos, con una superficie comple
 
 ## Verificación
 
-- `testFillReference`: el relleno no cruza el marco de la referencia y no pinta su borde.
+- `testFillReference`: el relleno no cruza el marco de la referencia, no pinta su borde y
+  no se escapa de un contorno casi negro ni con tolerancia 0,5. Demo `CSP_DEMO_FILLREF`
+  con capa de color debajo y lineart arriba; el undo deja el lineart intacto.
 - `testTransform`, `testTransformUndoExact`: mover/voltear/escalar y undo byte a byte.
 - Capturas: simetría espejada, perspectiva recta, máscara rápida con selección importada,
   diálogo de lienzo y preferencias en ambos idiomas.

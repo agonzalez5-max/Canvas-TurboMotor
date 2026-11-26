@@ -58,6 +58,8 @@ static NSColor* colorFromColor(Color c) {
   std::vector<Layer*> _pixelLayers;    // capa de cada paso de píxel
   std::vector<char> _redoHistory;
   std::vector<Layer*> _redoPixelLayers;
+  std::vector<uint8_t> _pixelIsMask;
+  std::vector<uint8_t> _redoIsMask;
   std::unique_ptr<SampleQueue> _queue;
   std::unique_ptr<StrokeEngine> _engine;
   std::vector<std::string> _historyLabels;
@@ -129,6 +131,8 @@ static NSColor* colorFromColor(Color c) {
   double _gpuMs;
   BOOL _dirty;
 }
+
+- (void)pushHistory:(char)kind layer:(Layer*)layer label:(NSString*)label mask:(BOOL)mask;
 @end
 
 @implementation CanvasView
@@ -295,19 +299,30 @@ static NSColor* colorFromColor(Color c) {
 }
 
 - (void)pushHistory:(char)kind layer:(Layer*)layer {
-  [self pushHistory:kind layer:layer label:(kind == 'p' ? L(@"Píxeles") : L(@"Capa"))];
+  [self pushHistory:kind layer:layer label:(kind == 'p' ? L(@"Píxeles") : L(@"Capa")) mask:NO];
 }
 
 - (void)pushHistory:(char)kind layer:(Layer*)layer label:(NSString*)label {
+  [self pushHistory:kind layer:layer label:label mask:NO];
+}
+
+- (void)pushHistory:(char)kind layer:(Layer*)layer label:(NSString*)label mask:(BOOL)mask {
   _dirty = YES;
   _history.push_back(kind);
   _historyLabels.push_back(label ? label.UTF8String : "");
   _redoLabels.clear();
-  if (kind == 'p') _pixelLayers.push_back(layer);
+  if (kind == 'p') {
+    _pixelLayers.push_back(layer);
+    _pixelIsMask.push_back(mask ? 1 : 0);
+  }
   _redoHistory.clear();
   _redoPixelLayers.clear();
+  _redoIsMask.clear();
   while (_history.size() > 300) {
-    if (_history.front() == 'p' && !_pixelLayers.empty()) _pixelLayers.erase(_pixelLayers.begin());
+    if (_history.front() == 'p' && !_pixelLayers.empty()) {
+      _pixelLayers.erase(_pixelLayers.begin());
+      if (!_pixelIsMask.empty()) _pixelIsMask.erase(_pixelIsMask.begin());
+    }
     _history.erase(_history.begin());
     if (!_historyLabels.empty()) _historyLabels.erase(_historyLabels.begin());
   }
@@ -796,10 +811,17 @@ static NSColor* colorFromColor(Color c) {
   if (_engine->active() || _history.empty()) return;
   char kind = _history.back();
   _history.pop_back();
+  BOOL wasMask = _pixelIsMask.empty() ? NO : _pixelIsMask.back() == 1;
+  if (!_pixelIsMask.empty()) _pixelIsMask.pop_back();
   if (kind == 'p') {
     Layer* layer = _pixelLayers.back();
     _pixelLayers.pop_back();
-    if (layer) {
+    if (wasMask && _quickMask) {
+      int w = 0, h = 0;
+      _undo->undo(*_quickMask, &w, &h);
+      _selection->setFromMask(*_quickMask);
+      [self selectionChanged];
+    } else if (layer) {
       int w = 0, h = 0;
       if (getenv("CSP_TRACE")) fprintf(stderr, "undo kind=p layer=%p\n", (void*)layer);
       _undo->undo(layer->pixels(), &w, &h);
@@ -810,7 +832,10 @@ static NSColor* colorFromColor(Color c) {
     _layerHistory->undo(*_doc);
   }
   _redoHistory.push_back(kind);
-  if (kind == 'p') _redoPixelLayers.push_back(nullptr);
+  if (kind == 'p') {
+    _redoPixelLayers.push_back(wasMask ? nullptr : _doc->active());
+    _redoIsMask.push_back(wasMask ? 1 : 0);
+  }
   _redoLabels.push_back(_historyLabels.empty() ? "" : _historyLabels.back());
   if (!_historyLabels.empty()) _historyLabels.pop_back();
   _dirty = YES;
@@ -824,10 +849,17 @@ static NSColor* colorFromColor(Color c) {
   if (_engine->active() || _redoHistory.empty()) return;
   char kind = _redoHistory.back();
   _redoHistory.pop_back();
+  BOOL isMask = _redoIsMask.empty() ? NO : _redoIsMask.back() == 1;
+  if (!_redoIsMask.empty()) _redoIsMask.pop_back();
   if (kind == 'p') {
     Layer* layer = _redoPixelLayers.back();
     _redoPixelLayers.pop_back();
-    if (layer) {
+    if (isMask && _quickMask) {
+      int w = 0, h = 0;
+      _undo->redo(*_quickMask, &w, &h);
+      _selection->setFromMask(*_quickMask);
+      [self selectionChanged];
+    } else if (layer) {
       int w = 0, h = 0;
       _undo->redo(layer->pixels(), &w, &h);
       if (w > 0) [self resizeAllLayersToWidth:w height:h];
@@ -836,7 +868,10 @@ static NSColor* colorFromColor(Color c) {
     _layerHistory->redo(*_doc);
   }
   _history.push_back(kind);
-  if (kind == 'p') _pixelLayers.push_back(nullptr);
+  if (kind == 'p') {
+    _pixelLayers.push_back(nullptr);
+    _pixelIsMask.push_back(isMask ? 1 : 0);
+  }
   if (!_redoLabels.empty()) {
     _historyLabels.push_back(_redoLabels.back());
     _redoLabels.pop_back();
@@ -1247,6 +1282,42 @@ static NSColor* colorFromColor(Color c) {
   [self setNeedsDisplay:YES];
 }
 
+- (void)demoFillReference {
+  // Escenario: lineart arriba y color debajo, como al entintar sobre una base.
+  Layer* color = _doc->addLayer(LayerKind::Raster, "Color");
+  Layer* ink = _doc->addLayer(LayerKind::Raster, "Tinta");
+  if (!color || !ink) return;
+  Brush line = _toolBrushes[1];
+  line.radius = 9.0f;
+  line.color = Color{24, 24, 28, 255};
+  line.mode = Blend::Normal;
+  _undo->beginStroke(ink->pixels());
+  _engine->begin(ink->pixels(), line, 61);
+  traceShape(*_engine, ShapeKind::Ellipse, 380, 380, 1560, 1240, 1.0f);
+  traceShape(*_engine, ShapeKind::Line, 380, 810, 1560, 810, 1.0f);
+  traceShape(*_engine, ShapeKind::Ellipse, 700, 560, 900, 740, 1.0f);
+  _engine->end(ink->pixels());
+  if (_undo->endStroke()) [self pushHistory:'p' layer:ink label:L(@"Trazos")];
+
+  _doc->setActive((int)_doc->layerCount() - 2);  // la capa de color queda debajo
+  _fillReference = YES;
+  Color paint = _brush ? _brush->color : Color{232, 126, 58, 255};
+  _undo->beginStroke(color->pixels());
+  auto put = [&](int x, int y) {
+    color->pixels().floodFill(x, y, paint, (float)_fillTolerance, Blend::Normal, 1.0f,
+                              [self clipMask], &ink->pixels());
+  };
+  put(600, 1020);
+  put(1180, 1020);
+  put(520, 640);
+  put(1180, 480);
+  if (_undo->endStroke()) [self pushHistory:'p' layer:color label:L(@"Relleno")];
+  _dirty = YES;
+  _cacheRevision = 0;
+  [self setNeedsDisplay:YES];
+  [self notify];
+}
+
 - (void)demoQuickMask {
   [self toggleQuickMask];
   if (!_quickMaskOn) return;
@@ -1262,7 +1333,8 @@ static NSColor* colorFromColor(Color c) {
     traceShape(*_engine, ShapeKind::Line, 300.0f, 500.0f + pass * 120.0f, 1500.0f,
                500.0f + pass * 120.0f, 1.0f);
     _engine->end(*_quickMask);
-    _undo->endStroke();
+    if (_undo->endStroke())
+      [self pushHistory:'p' layer:nullptr label:L(@"Máscara") mask:YES];
   }
   _selection->setFromMask(*_quickMask);
   [self setNeedsDisplay:YES];
@@ -2362,7 +2434,8 @@ static NSColor* colorFromColor(Color c) {
     _strokeActive = NO;
     [self drainSamples];
     _engine->end(*_quickMask);
-    _undo->endStroke();
+    if (_undo->endStroke())
+      [self pushHistory:'p' layer:nullptr label:L(@"Máscara") mask:YES];
     _selection->setFromMask(*_quickMask);
     [self selectionChanged];
     return;

@@ -146,9 +146,11 @@ size_t TileCanvas::floodFill(int x, int y, Color color, float tolerance, Blend b
   auto clipAlpha = [&](int px, int py) {
     return clip ? clip->get(px, py).a / 255.0f : 1.0f;
   };
+  // Con la semilla vacía el trazo no puede juzgarse por color: la zona blanca es
+  // "lo mismo" y cualquier píxel con tinta es borde, sin importar la tolerancia.
   auto matches = [&](Color c) {
-    if (c.a < 48) return seed.a < 8 ? c.a < 8 : false;
-    if (seed.a < 8 && threshold <= 0) return false;
+    if (seed.a < 8) return c.a < 8;
+    if (c.a < 48) return false;
     int d = std::max(std::max(std::abs(c.r - seed.r), std::abs(c.g - seed.g)),
                      std::abs(c.b - seed.b));
     return d <= threshold;

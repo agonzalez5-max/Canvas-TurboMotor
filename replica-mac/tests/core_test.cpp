@@ -1169,6 +1169,19 @@ static void testFillReference() {
   assert(target.get(10, 30).a == 0);
   assert(target.get(59, 30).a == 0);   // el borde de la referencia no se pinta
   assert(target.get(58, 30).a == 255);
+
+  // Un borde casi negro no se cruza aunque la tolerancia sea alta: sobre una zona
+  // vacía cualquier tinta es borde, no un color parecido al blanco.
+  TileCanvas dark(80, 60);
+  for (int y = 20; y < 40; ++y)
+    for (int x = 20; x < 60; ++x) {
+      bool edge = x == 20 || x == 59 || y == 20 || y == 39;
+      dark.set(x, y, edge ? Color{22, 22, 26, 255} : Color{0, 0, 0, 0});
+    }
+  assert(dark.floodFill(40, 30, Color{240, 200, 40, 255}, 0.5f, Blend::Normal, 1.0f, nullptr,
+                        &dark) < 60 * 30);
+  assert(dark.get(10, 30).a == 0);
+  assert(dark.get(58, 30).a == 255);
 }
 
 static void testFilters() {

@@ -359,7 +359,26 @@
                                                      : GuidePerspective;
       [self.canvas demoGuide];
     }
-    if (std::getenv("CSP_DEMO_QMASK")) [self.canvas demoQuickMask];
+    if (std::getenv("CSP_DEMO_FILLREF")) {
+      [self.canvas demoFillReference];
+      self.fillReferenceButton.state = self.canvas.fillReference ? NSControlStateValueOn
+                                                                 : NSControlStateValueOff;
+      if (std::getenv("CSP_DEMO_UNDO")) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 400 * NSEC_PER_MSEC),
+                       dispatch_get_main_queue(), ^{
+                         [self.canvas undo];
+                       });
+      }
+    }
+    if (std::getenv("CSP_DEMO_QMASK")) {
+      [self.canvas demoQuickMask];
+      if (std::getenv("CSP_DEMO_UNDO")) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 400 * NSEC_PER_MSEC),
+                       dispatch_get_main_queue(), ^{
+                         [self.canvas undo];
+                       });
+      }
+    }
     if (std::getenv("CSP_DEMO_SELECT")) {
       [self.canvas demoSelection];
       if (const char* tf = std::getenv("CSP_DEMO_TRANSFORM")) {
@@ -790,9 +809,12 @@
   self.historyStack.alignment = NSLayoutAttributeLeading;
   self.historyStack.spacing = 1;
   self.historyStack.translatesAutoresizingMaskIntoConstraints = NO;
-  NSScrollView* docScroll = historyScroll;
-  docScroll.documentView = self.historyStack;
+  FlippedView* historyDoc = [[FlippedView alloc] initWithFrame:NSMakeRect(0, 0, 212, 110)];
+  [historyDoc addSubview:self.historyStack];
+  [self.historyStack.topAnchor constraintEqualToAnchor:historyDoc.topAnchor].active = YES;
+  [self.historyStack.leadingAnchor constraintEqualToAnchor:historyDoc.leadingAnchor].active = YES;
   [self.historyStack.widthAnchor constraintEqualToConstant:212].active = YES;
+  historyScroll.documentView = historyDoc;
   [stack addArrangedSubview:historyScroll];
 
   NSBox* sepH = [NSBox new];
@@ -1336,20 +1358,6 @@
   NSInteger total = [self.canvas historyCount];
   NSInteger redo = [self.canvas redoCount];
   NSInteger from = MAX(0, total - 40);
-  NSButton* start = [self textButton:L(@"· inicio") action:@selector(jumpHistory:)];
-  start.tag = 0;
-  start.font = [NSFont systemFontOfSize:10];
-  [self.historyStack addArrangedSubview:start];
-  for (NSInteger i = from; i < total; ++i) {
-    NSString* title = [NSString stringWithFormat:@"%ld  %@", (long)i + 1,
-                                                 [self.canvas historyTitleAtIndex:i]];
-    NSButton* b = [self textButton:title action:@selector(jumpHistory:)];
-    b.tag = i + 1;
-    b.font = [NSFont systemFontOfSize:10];
-    b.alignment = NSTextAlignmentLeft;
-    [b.widthAnchor constraintEqualToConstant:210].active = YES;
-    [self.historyStack addArrangedSubview:b];
-  }
   for (NSInteger i = redo - 1; i >= 0 && i >= redo - 20; --i) {
     NSString* title = [NSString stringWithFormat:@"+ %ld  %@", (long)(total + redo - i),
                                                  [self.canvas redoTitleAtIndex:i]];
@@ -1361,6 +1369,25 @@
     [b.widthAnchor constraintEqualToConstant:210].active = YES;
     [self.historyStack addArrangedSubview:b];
   }
+  for (NSInteger i = total - 1; i >= from; --i) {
+    NSString* title = [NSString stringWithFormat:@"%ld  %@", (long)i + 1,
+                                                 [self.canvas historyTitleAtIndex:i]];
+    NSButton* b = [self textButton:title action:@selector(jumpHistory:)];
+    b.tag = i + 1;
+    b.font = [NSFont systemFontOfSize:10];
+    b.alignment = NSTextAlignmentLeft;
+    [b.widthAnchor constraintEqualToConstant:210].active = YES;
+    [self.historyStack addArrangedSubview:b];
+  }
+  NSButton* start = [self textButton:L(@"· inicio") action:@selector(jumpHistory:)];
+  start.tag = 0;
+  start.font = [NSFont systemFontOfSize:10];
+  [self.historyStack addArrangedSubview:start];
+  [self.historyStack.superview layoutSubtreeIfNeeded];
+  [self.historyStack.enclosingScrollView.contentView
+      scrollToPoint:NSMakePoint(0, 0)];
+  [self.historyStack.enclosingScrollView reflectScrolledClipView:
+      self.historyStack.enclosingScrollView.contentView];
 }
 
 - (void)jumpHistory:(NSButton*)sender {

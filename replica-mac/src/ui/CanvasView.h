@@ -166,6 +166,7 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 - (void)scaleSelection:(CGFloat)factor;
 - (void)demoTransform;
 - (void)demoQuickMask;
+- (void)demoFillReference;
 - (void)demoGuide;
 - (void)latchRayAt:(float)x y:(float)y;
 
