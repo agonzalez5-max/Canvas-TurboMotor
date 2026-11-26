@@ -141,7 +141,7 @@ determinista, velocidad→tamaño/espaciado, dispersión y ángulo por semilla, 
 con acumulación, acuarela con difusión y reborde, dedo con arrastre ponderado por alfa, biblioteca de
 9 presets, grano de papel en atlas tileable, histéresis del estabilizador, editor de curvas en el
 inspector, presets propios persistidos, texturas importadas y banco comparativo (`make bench`).
-Falta: revisión visual del gate.
+Falta: revisión visual del gate. Detalle en [`docs/plan/F3-motor-pincel.md`](docs/plan/F3-motor-pincel.md).
 
 **Objetivo**: pincel expresivo y estable, con paridad conceptual al análisis.
 
@@ -161,7 +161,12 @@ Riesgo: sobreajuste al material (mitigación: revisión por criterios, no por p�
 
 ---
 
-### F4 — Render Metal (12 días)
+### F4 — Render Metal (12 días) — **cerrada**
+
+Progreso: compositor de una pasada con los 8 modos, caché de texturas por revisión y subida sólo de
+la zona sucia, salida por `CVPixelBuffer` + `CGImage`, reserva automática a CPU y oráculo GPU↔CPU con
+seis escenarios (100 % dentro de 1/255). Detalle, mediciones y pendientes en
+[`docs/plan/F4-render-metal.md`](docs/plan/F4-render-metal.md).
 
 **Objetivo**: mover composición y mezcla a GPU sin cambiar el modelo.
 

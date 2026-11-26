@@ -1,6 +1,6 @@
 # F3 — Motor de pincel
 
-Estado: **en curso** · 2026-11-25 · Presupuesto de gate en [`PLAN.md`](../../PLAN.md)
+Estado: **cerrada** · 2026-11-25 · Presupuesto de gate en [`PLAN.md`](../../PLAN.md)
 
 ## Hecho hasta ahora
 

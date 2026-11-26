@@ -17,7 +17,8 @@ Este directorio contiene la auditoría del material ya existente, el plan por fa
 | F1 captura y lienzo de 8000² con HUD | en curso — pendiente la tableta física |
 | F1.5 lienzo, herramientas y motor | **hecha** — gate G1.5 cumplido (p95 4,7 ms) |
 | F2 documento, capas y `.crea` | **hecha** — gate G2 cumplido (oráculo de mezcla queda para F6) |
-| F3 motor de pincel | **en curso** — curvas, puntas, aerógrafo, acuarela, dedo, presets y banco |
+| F3 motor de pincel | **cerrada** — curvas, puntas, aerógrafo, acuarela, dedo, presets y banco |
+| F4 render GPU | **cerrada** — shader de mezcla, caché por capa, oráculo y reserva CPU |
 
 ## Compilar y ejecutar
 
@@ -26,7 +27,8 @@ cd replica-mac
 tools/bootstrap.sh   # comprueba entorno
 make                 # → build/ReplicaCSP.app (arm64, firma ad-hoc)
 make run             # abre la app
-make check           # pruebas del núcleo + smoke de arranque
+make check           # pruebas del núcleo, oráculo GPU, coste GPU y smoke de arranque
+make metal           # sólo el oráculo GPU↔CPU y la medición de composición
 make perf            # presupuesto de estampado y undo
 make selftest        # trazo sintético a 120 Hz y métricas del HUD
 ```
@@ -36,6 +38,10 @@ Controles: arrastrar dibuja · `B` pincel · `N` lápiz · `E` borrador · `G` r
 `⌘0` ajustar · `⌘1` tamaño real · `⌥` o espacio + arrastrar mueve · rueda/pellizco = zoom ·
 `⌘Z`/`⌘⇧Z` deshacer/rehacer · `Esc` cancela la forma en curso · `⇧⌘E` exportar PNG ·
 `⌘S` guardar `.crea` · `⌘O` abrir.
+
+Variables de diagnóstico: `CSP_CPU=1` fuerza la composición en CPU, `CSP_DIAG=1` muestra ruta,
+capas, milisegundos de GPU y baldosas subidas, `CSP_SNAPSHOT`/`CSP_SNAPSHOT_CPU` guardan la misma
+escena por GPU y por CPU para compararlas.
 
 Motor de trazo con acumulación por trazo (opacidad uniforme, sin oscurecer en cruces), estabilizador,
 presión, remate, jitter, tilt y punta elíptica. Relleno por difusión con tolerancia y borde
