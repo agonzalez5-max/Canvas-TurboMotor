@@ -20,6 +20,9 @@ class TileCanvas {
   ~TileCanvas();
   TileCanvas(const TileCanvas&) = delete;
   TileCanvas& operator=(const TileCanvas&) = delete;
+  // Mover transfiere las baldosas; el destino queda con el mismo tamaño.
+  TileCanvas(TileCanvas&& other) noexcept;
+  TileCanvas& operator=(TileCanvas&& other) noexcept;
 
   int width() const { return w_; }
   int height() const { return h_; }
@@ -36,7 +39,9 @@ class TileCanvas {
   RectI stamp(const Brush& b, float x, float y, float pressure, float size);
 
   // Relleno por difusión 4-conexo con tolerancia 0..1. Devuelve píxeles cambiados.
-  size_t floodFill(int x, int y, Color color, float tolerance, Blend mode, float opacity);
+  // `clip` (opcional) limita el relleno a la máscara y lo desvanece en su borde.
+  size_t floodFill(int x, int y, Color color, float tolerance, Blend mode, float opacity,
+                   const TileCanvas* clip = nullptr);
 
   // Recorta o amplía; conserva el contenido desde (0,0).
   void resize(int w, int h);

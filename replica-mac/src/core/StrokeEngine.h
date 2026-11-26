@@ -17,7 +17,8 @@ class StrokeEngine {
     uint32_t seed;
   };
 
-  void begin(TileCanvas& canvas, Brush brush, uint32_t seed);
+  void begin(TileCanvas& canvas, Brush brush, uint32_t seed,
+             const TileCanvas* clip = nullptr);
   // Añade una muestra; escribe sólo la cobertura, no el lienzo.
   void feed(const StrokeSample& sample);
   // Muestra sin estabilizador (formas y líneas rectas).

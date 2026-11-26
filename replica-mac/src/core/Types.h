@@ -34,4 +34,8 @@ struct RectI {
   }
 };
 
+struct PointI {
+  int x = 0, y = 0;
+};
+
 static_assert(sizeof(Color) == 4, "Color debe ser RGBA de 4 bytes");

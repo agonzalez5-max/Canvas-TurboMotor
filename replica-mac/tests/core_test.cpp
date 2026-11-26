@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/BrushPresets.h"
+#include "core/Selection.h"
 #include "core/TextureAtlas.h"
 #include "core/CanvasRenderer.h"
 #include "core/Document.h"
@@ -994,6 +995,104 @@ static void testDocumentRoundTrip() {
   std::remove("/tmp/crea_txt.crea");
 }
 
+static void testSelectionRect() {
+  Selection sel;
+  sel.resize(RectI{0, 0, 128, 128});
+  assert(!sel.active());
+  sel.setRect(RectI{10, 20, 40, 30}, SelectMode::Replace);
+  assert(sel.active());
+  assert(sel.alphaAt(20, 30) == 255);
+  assert(sel.alphaAt(60, 30) == 0);
+  assert(sel.bounds().x == 10 && sel.bounds().w == 40 && sel.bounds().h == 30);
+
+  sel.setRect(RectI{60, 20, 20, 30}, SelectMode::Add);
+  assert(sel.alphaAt(65, 30) == 255 && sel.bounds().w == 70);
+
+  sel.setRect(RectI{0, 0, 30, 128}, SelectMode::Subtract);
+  assert(sel.alphaAt(20, 30) == 0 && sel.alphaAt(65, 30) == 255);
+
+  sel.setRect(RectI{0, 0, 128, 128}, SelectMode::Intersect);
+  assert(sel.alphaAt(20, 30) == 0 && sel.alphaAt(65, 30) == 255);
+
+  sel.invert(RectI{0, 0, 128, 128});
+  assert(sel.alphaAt(20, 30) == 255 && sel.alphaAt(65, 30) == 0);
+  sel.clear();
+  assert(!sel.active() && sel.alphaAt(20, 30) == 0);
+}
+
+static void testSelectionPolygonAndWand() {
+  Selection sel;
+  sel.resize(RectI{0, 0, 64, 64});
+  std::vector<PointI> tri = {{4, 4}, {60, 4}, {4, 60}};
+  sel.setPolygon(tri, SelectMode::Replace);
+  assert(sel.alphaAt(8, 8) == 255);
+  assert(sel.alphaAt(58, 58) == 0);
+  // La hipotenusa queda suavizada: algún píxel con alfa parcial en su columna.
+  bool partial = false;
+  for (int y = 4; y < 60 && !partial; ++y) {
+    uint8_t a = sel.alphaAt(59 - (y - 4), y);
+    if (a > 0 && a < 255) partial = true;
+  }
+  assert(partial);
+
+  TileCanvas source(64, 64);
+  for (int y = 0; y < 32; ++y)
+    for (int x = 0; x < 32; ++x) source.set(x, y, Color{10, 200, 40, 255});
+  Selection wand;
+  wand.resize(RectI{0, 0, 64, 64});
+  wand.setWand(source, 5, 5, 0.05f, SelectMode::Replace);
+  assert(wand.alphaAt(20, 20) == 255);
+  assert(wand.alphaAt(40, 40) == 0);
+  assert(wand.bounds().w <= 34 && wand.bounds().h <= 34);
+}
+
+static void testSelectionClipsPaint() {
+  TileCanvas canvas(64, 64);
+  Selection sel;
+  sel.resize(canvas.bounds());
+  sel.setRect(RectI{16, 16, 16, 16}, SelectMode::Replace);
+
+  Brush b;
+  b.radius = 20.0f;
+  b.hardness = 1.0f;
+  b.color = Color{20, 20, 200, 255};
+  UndoStack undo;
+  undo.beginStroke(canvas);
+  StrokeEngine engine;
+  engine.begin(canvas, b, 7, &sel.mask());
+  traceShape(engine, ShapeKind::Line, 8, 32, 56, 32, 1.0f);
+  engine.end(canvas);
+  assert(undo.endStroke());
+
+  // Dentro del rectángulo hay tinta; justo fuera, nada.
+  assert(canvas.get(20, 20).a > 200);
+  assert(canvas.get(30, 24).a > 200);
+  assert(canvas.get(6, 32).a == 0);
+  assert(canvas.get(50, 32).a == 0);
+  assert(canvas.get(36, 32).a == 0);
+
+  // El relleno también obedece al recorte.
+  TileCanvas other(64, 64);
+  other.floodFill(20, 20, Color{200, 20, 20, 255}, 0.1f, Blend::Normal, 1.0f, &sel.mask());
+  assert(other.get(20, 20).a > 200);
+  assert(other.get(6, 32).a == 0);
+  assert(other.get(31, 31).a > 200);
+}
+
+static void testSelectionBoundary() {
+  Selection sel;
+  sel.resize(RectI{0, 0, 64, 64});
+  sel.setRect(RectI{8, 8, 16, 16}, SelectMode::Replace);
+  std::vector<RectI> edge = sel.boundary(RectI{0, 0, 64, 64}, 1);
+  assert(!edge.empty());
+  for (const RectI& r : edge) {
+    assert(r.x >= 7 && r.right() <= 25 && r.y >= 7 && r.bottom() <= 25);
+  }
+  // El recorte desplaza la máscara con el contenido.
+  sel.shift(-8, -8);
+  assert(sel.alphaAt(0, 0) == 255 && sel.alphaAt(16, 16) == 0);
+}
+
 int main() {
   testStampAndUndo();
   testTipProfile();
@@ -1031,6 +1130,10 @@ int main() {
   testDocumentRoundTripBattery();
   testLargeCompositeDeterministic();
   testDocumentRoundTrip();
+  testSelectionRect();
+  testSelectionPolygonAndWand();
+  testSelectionClipsPaint();
+  testSelectionBoundary();
   std::puts("core_test: OK");
   return 0;
 }

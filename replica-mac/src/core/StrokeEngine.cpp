@@ -3,11 +3,13 @@
 #include <algorithm>
 #include <cmath>
 
-void StrokeEngine::begin(TileCanvas& canvas, Brush brush, uint32_t seed) {
+void StrokeEngine::begin(TileCanvas& canvas, Brush brush, uint32_t seed,
+                         const TileCanvas* clip) {
   brush_ = brush;
   brush_.radius = std::max(0.2f, brush_.radius);
   tip_.build(brush_.hardness);
   buffer_.begin(canvas);
+  buffer_.setClip(clip);
   if (brush_.mode == Blend::Smudge) buffer_.seed(brush_.color);
   dabs_.clear();
   arc_.clear();

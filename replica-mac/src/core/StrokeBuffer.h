@@ -16,6 +16,8 @@ class StrokeBuffer {
   static constexpr int kTile = 64;
 
   void begin(TileCanvas& canvas);
+  // Recorte opcional (máscara de selección): multiplica la cobertura.
+  void setClip(const TileCanvas* clip) { clip_ = clip; }
   // Siembra el color que arrastra el dedo antes del primer dab.
   void seed(Color color) { smear_ = color; }
   // Acumula cobertura (máximo). Devuelve el rect tocado.
@@ -51,6 +53,7 @@ class StrokeBuffer {
   // Difunde la cobertura (acuarela) y marca el reborde.
   void spread(float wetness);
   Color smear_{0, 0, 0, 0};
+  const TileCanvas* clip_ = nullptr;
 
   std::map<std::pair<int, int>, Tile> tiles_;
   TileCanvas* canvas_ = nullptr;

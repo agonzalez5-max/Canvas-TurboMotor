@@ -181,6 +181,11 @@ RectI StrokeBuffer::dab(const TipProfile& tip, const Brush& brush, float x, floa
           if (std::abs(ux) >= 1.0f || std::abs(vy) >= 1.0f) continue;
           float cov = tipSample(tip, brush.tip, ux, vy, brush.tipTexture, seed) * alpha;
           if (cov <= 0.0008f) continue;
+          if (clip_) {
+            uint8_t m = clip_->get(tx * kTile + lx, ty * kTile + ly).a;
+            if (m == 0) continue;
+            if (m < 255) cov *= m / 255.0f;
+          }
           if (brush.grain > 0.0f)
             cov = TextureAtlas::shared().modulate(cov, tx * kTile + lx, ty * kTile + ly,
                                                   brush.grain);

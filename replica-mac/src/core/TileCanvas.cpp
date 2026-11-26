@@ -26,6 +26,27 @@ TileCanvas::TileCanvas(int w, int h) : w_(std::max(1, w)), h_(std::max(1, h)) {}
 
 TileCanvas::~TileCanvas() = default;
 
+TileCanvas::TileCanvas(TileCanvas&& other) noexcept
+    : w_(other.w_), h_(other.h_), revision_(other.revision_), dirty_(other.dirty_),
+      tiles_(std::move(other.tiles_)) {
+  other.w_ = 1;
+  other.h_ = 1;
+  other.dirty_ = RectI{};
+}
+
+TileCanvas& TileCanvas::operator=(TileCanvas&& other) noexcept {
+  if (this == &other) return *this;
+  w_ = other.w_;
+  h_ = other.h_;
+  revision_ = other.revision_;
+  dirty_ = other.dirty_;
+  tiles_ = std::move(other.tiles_);
+  other.w_ = 1;
+  other.h_ = 1;
+  other.dirty_ = RectI{};
+  return *this;
+}
+
 uint8_t* TileCanvas::tilePixels(int tx, int ty, bool create) {
   auto key = std::make_pair(tx, ty);
   auto it = tiles_.find(key);
@@ -103,13 +124,20 @@ RectI TileCanvas::stamp(const Brush& b, float x, float y, float pressure, float 
 }
 
 size_t TileCanvas::floodFill(int x, int y, Color color, float tolerance, Blend blend,
-                             float opacity) {
+                             float opacity, const TileCanvas* clip) {
   if (x < 0 || y < 0 || x >= w_ || y >= h_) return 0;
+  if (clip && clip->get(x, y).a == 0) return 0;
   Color seed = get(x, y);
   int threshold = static_cast<int>(std::max(0.0f, std::min(1.0f, tolerance)) * 255.0f);
   std::vector<uint8_t> visited(static_cast<size_t>(w_) * h_, 0);
   // El núcleo no atraviesa el antialias (alfa < 48); el borde se añade después
   // con una pasada de 1 px para que no queden halos blancos.
+  auto inside = [&](int px, int py) {
+    return !clip || clip->get(px, py).a > 0;
+  };
+  auto clipAlpha = [&](int px, int py) {
+    return clip ? clip->get(px, py).a / 255.0f : 1.0f;
+  };
   auto matches = [&](Color c) {
     if (c.a < 48) return seed.a < 8 ? c.a < 8 : false;
     if (seed.a < 8 && threshold <= 0) return false;
@@ -131,8 +159,12 @@ size_t TileCanvas::floodFill(int x, int y, Color color, float tolerance, Blend b
     if (!matches(get(sx, sy))) continue;
 
     int left = sx, right = sx;
-    while (left > 0 && !visited[index(left - 1, sy)] && matches(get(left - 1, sy))) --left;
-    while (right + 1 < w_ && !visited[index(right + 1, sy)] && matches(get(right + 1, sy))) ++right;
+    while (left > 0 && !visited[index(left - 1, sy)] && matches(get(left - 1, sy)) &&
+           inside(left - 1, sy))
+      --left;
+    while (right + 1 < w_ && !visited[index(right + 1, sy)] && matches(get(right + 1, sy)) &&
+           inside(right + 1, sy))
+      ++right;
 
     int tx = left / kTile, txEnd = right / kTile;
     for (int t = tx; t <= txEnd; ++t) notifyTileWillChange(t, sy / kTile);
@@ -142,8 +174,9 @@ size_t TileCanvas::floodFill(int x, int y, Color color, float tolerance, Blend b
       uint8_t* p = pixelPtr(px, sy);
       Color dst = pixelColor(p);
       // Sobre un borde semitransparente el relleno se compone por debajo.
-      Color out = dst.a < 250 ? colormath::blendUnder(dst, color, opacity)
-                              : colormath::blendOver(dst, color, opacity, blend);
+      float o = opacity * clipAlpha(px, sy);
+      Color out = dst.a < 250 ? colormath::blendUnder(dst, color, o)
+                              : colormath::blendOver(dst, color, o, blend);
       p[0] = out.r; p[1] = out.g; p[2] = out.b; p[3] = out.a;
       ++changed;
       bounds = bounds.united(RectI{px, sy, 1, 1});
@@ -151,7 +184,7 @@ size_t TileCanvas::floodFill(int x, int y, Color color, float tolerance, Blend b
       for (int ny : {sy - 1, sy + 1}) {
         if (ny < 0 || ny >= h_) continue;
         size_t ni = index(px, ny);
-        if (!visited[ni] && matches(get(px, ny))) {
+        if (!visited[ni] && matches(get(px, ny)) && inside(px, ny)) {
           visited[ni] = 1;
           stack.emplace_back(px, ny);
         }
@@ -171,6 +204,7 @@ size_t TileCanvas::floodFill(int x, int y, Color color, float tolerance, Blend b
           if (visited[ni]) continue;
           Color c = get(nx, ny);
           if (c.a == 0 || c.a >= 48) continue;
+          if (!inside(nx, ny)) continue;
           visited[ni] = 2;
           rim.emplace_back(nx, ny);
         }
@@ -180,7 +214,7 @@ size_t TileCanvas::floodFill(int x, int y, Color color, float tolerance, Blend b
   for (const auto& [px, sy] : rim) {
     notifyTileWillChange(px / kTile, sy / kTile);
     uint8_t* p = pixelPtr(px, sy);
-    Color out = colormath::blendUnder(pixelColor(p), color, opacity);
+    Color out = colormath::blendUnder(pixelColor(p), color, opacity * clipAlpha(px, sy));
     p[0] = out.r; p[1] = out.g; p[2] = out.b; p[3] = out.a;
     bounds = bounds.united(RectI{px, sy, 1, 1});
     ++changed;
