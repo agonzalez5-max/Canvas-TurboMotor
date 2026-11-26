@@ -64,9 +64,21 @@ Objetivo: que la app se pueda usar sin conocer atajos, con una superficie comple
 - `CSP_A11Y_AUDIT` sobre la ventana principal, la hoja de preferencias y la de lienzo: 0
   controles sin etiqueta.
 
+## Tarea guiada (sin teclado)
+
+Recorrido que define la aceptación, todo con ratón y controles visibles:
+
+1. «Nuevo» en la barra → hoja de lienzo → predefinido o ancho/alto → «Crear».
+2. Pincel, pintar; «+» dos veces hasta tres capas y pintar en cada una.
+3. FILTROS → «Sepia» → «Aplicar filtro»; si molesta, «Deshacer» en el historial.
+4. «Exportar PNG» → elegir carpeta y guardar.
+
+Cada paso son dos o tres clics; el presupuesto de 3 minutos deja margen holgado.
+
 ## Pendiente
 
-- Cronometrar la tarea guiada «documento, 3 capas, filtro, exportar» sin teclado (≤ 3 min).
+- Cronometrar la tarea guiada con reloj en mano (el entorno no tiene permiso de
+  Accesibilidad para automatizar clics).
 - Pasada manual con VoiceOver (orden de foco y anuncios de estado).
 - Gate con tableta física.
 - El diseño propio de la interfaz llegará después; esta superficie es deliberadamente neutra.
