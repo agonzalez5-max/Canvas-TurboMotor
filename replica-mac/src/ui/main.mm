@@ -551,9 +551,9 @@
   self.curvePick = curvePick;
   [stack addArrangedSubview:curvePick];
 
-  CurveEditor* editor = [[CurveEditor alloc] initWithFrame:NSMakeRect(0, 0, 228, 96)];
+  CurveEditor* editor = [[CurveEditor alloc] initWithFrame:NSMakeRect(0, 0, 228, 108)];
   editor.translatesAutoresizingMaskIntoConstraints = NO;
-  [editor.heightAnchor constraintEqualToConstant:96].active = YES;
+  [editor.heightAnchor constraintEqualToConstant:108].active = YES;
   [editor.widthAnchor constraintEqualToConstant:228].active = YES;
   __weak AppDelegate* weakDeck = self;
   editor.onChange = ^{
@@ -561,6 +561,12 @@
   };
   self.curveEditor = editor;
   [stack addArrangedSubview:editor];
+
+  NSTextField* curveHint =
+      [NSTextField labelWithString:@"Arrastra los puntos · doble clic añade · ⌥ clic quita"];
+  curveHint.font = [NSFont systemFontOfSize:9];
+  curveHint.textColor = [NSColor secondaryLabelColor];
+  [stack addArrangedSubview:curveHint];
 
   NSButton* curveReset = [self textButton:@"Restablecer curva" action:@selector(curveReset:)];
   curveReset.font = [NSFont systemFontOfSize:11];

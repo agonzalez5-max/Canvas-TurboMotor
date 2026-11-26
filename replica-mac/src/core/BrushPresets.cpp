@@ -103,14 +103,16 @@ const std::vector<BrushPreset>& brushPresets() {
       out.push_back({"aerografo", "Aerógrafo", b, false});
     }
     {
-      Brush b = makeBrush(24.0f, 0.70f, 0.9f, 0.09f, 0.20f, Color{40, 30, 24, 255});
+      Brush b = makeBrush(16.0f, 0.82f, 0.95f, 0.045f, 0.22f, Color{44, 34, 26, 255});
       b.tip = TipShape::Chalk;
-      b.tipTexture = 0.70f;
-      b.grain = 0.50f;
-      b.stabilizeHold = 0.40f;
-      b.scatter = 0.08f;
-      b.angleJitter = 0.12f;
-      b.sizePressure = 0.5f;
+      b.tipTexture = 0.42f;
+      b.grain = 0.26f;
+      b.stabilizeHold = 0.45f;
+      b.scatter = 0.025f;
+      b.angleJitter = 0.05f;
+      b.roundness = 0.8f;
+      b.sizePressure = 0.45f;
+      b.opacityPressure = 0.25f;
       out.push_back({"tiza", "Tiza", b, false});
     }
     {
@@ -122,24 +124,25 @@ const std::vector<BrushPreset>& brushPresets() {
       out.push_back({"rociado", "Rociado", b, false});
     }
     {
-      Brush b = makeBrush(34.0f, 0.30f, 0.55f, 0.05f, 0.35f, Color{46, 120, 196, 255});
-      b.flow = 0.55f;
-      b.wetness = 0.65f;
+      Brush b = makeBrush(22.0f, 0.48f, 0.42f, 0.04f, 0.38f, Color{46, 120, 196, 255});
+      b.flow = 0.34f;
+      b.wetness = 0.34f;
       b.buildup = true;
       b.tip = TipShape::Chalk;
-      b.tipTexture = 0.45f;
-      b.grain = 0.38f;
-      b.stabilizeHold = 0.30f;
-      b.roundness = 0.85f;
-      b.sizePressure = 0.4f;
-      b.opacityPressure = 0.35f;
+      b.tipTexture = 0.22f;
+      b.grain = 0.18f;
+      b.stabilizeHold = 0.35f;
+      b.roundness = 0.95f;
+      b.sizePressure = 0.35f;
+      b.opacityPressure = 0.30f;
       out.push_back({"acuarela", "Acuarela", b, false});
     }
     {
-      Brush b = makeBrush(30.0f, 0.15f, 1.0f, 0.03f, 0.30f, Color{150, 150, 150, 255});
+      Brush b = makeBrush(20.0f, 0.38f, 0.9f, 0.035f, 0.42f, Color{150, 150, 150, 255});
       b.mode = Blend::Smudge;
-      b.smudgePickup = 0.85f;
-      b.sizePressure = 0.3f;
+      b.smudgePickup = 0.40f;
+      b.sizePressure = 0.25f;
+      b.stabilizeHold = 0.30f;
       out.push_back({"dedo", "Dedo", b, false});
     }
     {

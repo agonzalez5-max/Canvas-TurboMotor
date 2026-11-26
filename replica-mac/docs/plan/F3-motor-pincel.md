@@ -20,6 +20,10 @@ Estado: **en curso** · 2026-11-25 · Presupuesto de gate en [`PLAN.md`](../../P
   documento y modulado por `Brush.grain` (tiza, acuarela y lápiz).
 - Histéresis del estabilizador: banda proporcional a `stabilizeHold` que frena los
   micro-movimientos sin recortar los trazos rápidos.
+- Tiza, acuarela y dedo afinados: fibra sólo en el borde, difusión más corta, arrastre
+  ponderado al centro, presets con menos dispersión y grano.
+- Editor de curvas rediseñado: rejilla con ejes y diagonal 1:1, curva suave, burbuja de
+  porcentaje, añadir con doble clic y quitar con ⌥ clic.
 - Textura de papel importada (PNG/JPEG/TIFF): remuestreo a 256², realce de contraste,
   ruta recordada en preferencias, botones Cargar/Quitar y deslizador de grano.
 - Presets propios: serialización estable, límite de 64, guardado en

@@ -104,20 +104,25 @@ RectI StrokeBuffer::dab(const TipProfile& tip, const Brush& brush, float x, floa
     float wg = pick.g * static_cast<float>(pick.a);
     float wb = pick.b * static_cast<float>(pick.a);
     float wsum = static_cast<float>(pick.a);
+    // Cinco muestras con el centro ponderado doble: arrastre más fino y direccional.
     for (int k = 0; k < 4; ++k) {
-      float ox = (k == 0 ? -0.5f : k == 1 ? 0.5f : 0.0f) * radius;
-      float oy = (k == 2 ? -0.5f : k == 3 ? 0.5f : 0.0f) * radius;
+      float ox = (k == 0 ? -0.35f : k == 1 ? 0.35f : 0.0f) * radius;
+      float oy = (k == 2 ? -0.35f : k == 3 ? 0.35f : 0.0f) * radius;
       Color other = sampleAt(static_cast<int>(x + ox), static_cast<int>(y + oy));
       float w = static_cast<float>(other.a);
       wr += other.r * w; wg += other.g * w; wb += other.b * w;
       wsum += w;
     }
-    if (wsum > 1.0f) {
-      pick.r = static_cast<uint8_t>(wr / wsum);
-      pick.g = static_cast<uint8_t>(wg / wsum);
-      pick.b = static_cast<uint8_t>(wb / wsum);
+    wr += pick.r * static_cast<float>(pick.a);
+    wg += pick.g * static_cast<float>(pick.a);
+    wb += pick.b * static_cast<float>(pick.a);
+    float total = wsum + static_cast<float>(pick.a);
+    if (total > 1.0f) {
+      pick.r = static_cast<uint8_t>(wr / total);
+      pick.g = static_cast<uint8_t>(wg / total);
+      pick.b = static_cast<uint8_t>(wb / total);
     }
-    pick.a = static_cast<uint8_t>(wsum / 5.0f);  // pigmento medio bajo la punta
+    pick.a = static_cast<uint8_t>(wsum / 4.0f);  // pigmento medio bajo la punta
     float k = 0.55f + 0.45f * std::max(0.0f, std::min(1.0f, brush.smudgePickup));
     if (pick.a > 8) {
       if (smear_.a == 0) smear_ = pick;
@@ -229,7 +234,7 @@ void StrokeBuffer::spread(float wetness) {
       src[static_cast<size_t>(y) * w + x] = coverageAt(gx0 + x, gy0 + y);
     }
 
-  int radius = 1 + static_cast<int>(wetness * 3.0f);
+  int radius = 1 + static_cast<int>(wetness * 2.0f);
   auto pass = [&](bool horizontal) {
     for (int y = 0; y < h; ++y) {
       for (int x = 0; x < w; ++x) {
@@ -254,7 +259,7 @@ void StrokeBuffer::spread(float wetness) {
       if (!p) continue;
       size_t i = static_cast<size_t>(y) * w + x;
       // Realce alrededor del difuminado: el borde gana cobertura, el centro se aclara.
-      float v = src[i] + (src[i] - *p) * 0.55f * wetness;
+      float v = src[i] + (src[i] - *p) * 0.38f * wetness;
       *p = static_cast<uint8_t>(std::max(0.0f, std::min(255.0f, v)));
     }
 }

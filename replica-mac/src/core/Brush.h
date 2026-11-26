@@ -210,9 +210,10 @@ inline float tipSample(const TipProfile& tip, TipShape shape, float u, float v, 
                          (static_cast<uint32_t>(iy) * 19349663U));
   float n = (h & 0xffff) / 65535.0f;
   if (shape == TipShape::Chalk) {
-    float edge = std::max(0.0f, std::min(1.0f, (d - 0.25f) / 0.75f));
-    if (n < texture * (0.25f + 0.75f * edge)) return 0.0f;
-    return base;
+    // Poroso sólo hacia el borde: el centro queda sólido y la fibra es fina.
+    float edge = std::max(0.0f, std::min(1.0f, (d - 0.55f) / 0.45f));
+    if (n < texture * (0.20f + 0.80f * edge)) return 0.0f;
+    return base * (0.82f + 0.18f * n);
   }
   // Rociado: grano disperso, más denso en el centro.
   float p = 0.18f * (1.0f - 0.6f * texture) * (1.0f - 0.55f * d);

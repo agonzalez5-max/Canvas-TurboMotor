@@ -986,22 +986,19 @@ static NSColor* colorFromColor(Color c) {
                                 Blend::Normal, 0.8f);
   if (_undo->endStroke()) [self pushHistory:'p' layer:demoLayer];
 
-  Brush green = _toolBrushes[0];
+  Brush green = brushPresetById("tiza") ? brushPresetById("tiza")->brush : _toolBrushes[0];
   green.color = Color{24, 168, 112, 255};
   green.radius = 26;
-  green.hardness = 0.4f;
-  green.roundness = 0.25f;
+  green.roundness = 0.35f;
   green.angle = 0.6f;
-  green.spacing = 0.08f;
+  green.spacing = 0.05f;
   green.taperIn = 30;
   green.taperOut = 30;
   green.smoothing = 0.5f;
   green.angleFollowsDirection = true;
-  green.tip = TipShape::Chalk;
-  green.tipTexture = 0.6f;
-  green.angleJitter = 0.15f;
-  green.scatter = 0.06f;
-  green.grain = 0.65f;
+  green.angleJitter = 0.08f;
+  green.scatter = 0.03f;
+  green.grain = 0.30f;
   _undo->beginStroke(demoLayer->pixels());
   _engine->begin(demoLayer->pixels(), green, 43);
   for (int i = 0; i < 70; ++i) {
@@ -1052,7 +1049,7 @@ static NSColor* colorFromColor(Color c) {
     _undo->beginStroke(demoLayer->pixels());
     _engine->begin(demoLayer->pixels(), finger, 48);
     for (int i = 0; i < 30; ++i)
-      _engine->feedPoint(cx - 455 + i * 8.0f, cy + 172 + i * 2.6f, 1.0f);
+      _engine->feedPoint(cx - 420 + i * 8.0f, cy - 200 + i * 1.6f, 1.0f);
     _engine->end(demoLayer->pixels());
     if (_undo->endStroke()) [self pushHistory:'p' layer:demoLayer];
   }

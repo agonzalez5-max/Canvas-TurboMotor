@@ -47,7 +47,7 @@ int main() {
     stroke(canvas, b, static_cast<float>(col * kCell), static_cast<float>(row * kCell),
            static_cast<int>(i) + 1);
     Color mid = canvas.get(col * kCell + kCell / 2, row * kCell + kCell / 2);
-    std::printf("%zu %s -> %d,%d,%d,%d\n", i, presets[i].id, mid.r, mid.g, mid.b, mid.a);
+    std::printf("%zu %s -> %d,%d,%d,%d\n", i, presets[i].id.c_str(), mid.r, mid.g, mid.b, mid.a);
   }
 
   FILE* f = std::fopen("build/bench_strokes.ppm", "wb");
