@@ -6,16 +6,16 @@
 #include <cmath>
 #include <vector>
 
-namespace {
+#include "ColorMath.h"
 
-struct Sample {
-  float a = 0.0f;
-  float r = 0.0f, g = 0.0f, b = 0.0f;
-};
+namespace {
 
 struct CanvasSource {
   const TileCanvas& canvas;
-  Color get(int x, int y) const { return canvas.get(x, y); }
+  // Compone la capa sobre el fondo ya opaco.
+  Color pixelOver(int x, int y, Color bg) const {
+    return colormath::blendOver(bg, canvas.get(x, y), 1.0f, Blend::Normal);
+  }
   RectI bounds() const { return canvas.bounds(); }
 };
 
@@ -24,20 +24,17 @@ struct DocumentSource {
   RectI document{};
   int first = 0;
   int last = 1 << 30;
-  Color get(int x, int y) const { return doc.colorAtRange(x, y, first, last); }
+  // Compone toda la pila sobre el fondo: los modos se aplican contra el papel,
+  // no contra el negro transparente.
+  Color pixelOver(int x, int y, Color bg) const {
+    int a = std::max(0, first);
+    int z = std::min(last, static_cast<int>(doc.layerCount()));
+    Color acc = bg;
+    for (int i = a; i < z; ++i) acc = doc.layer(i).composePixel(x, y, acc);
+    return acc;
+  }
   RectI bounds() const { return document; }
 };
-
-template <class Source>
-void accumulateAt(const Source& src, int x, int y, Sample& s) {
-  Color c = src.get(x, y);
-  if (c.a == 0) return;
-  float a = c.a / 255.0f;
-  s.a += a;
-  s.r += c.r * a;
-  s.g += c.g * a;
-  s.b += c.b * a;
-}
 
 inline void put(uint8_t* d, uint8_t r, uint8_t g, uint8_t b) {
   d[0] = r; d[1] = g; d[2] = b; d[3] = 255;
@@ -67,19 +64,6 @@ void renderImpl(const Source& src, RectI region, int outW, int outH, uint8_t* ds
         continue;
       }
 
-      Sample s;
-      int n = 0;
-      for (int sy = 0; sy < samplesPerAxis; ++sy) {
-        int py = iy + static_cast<int>((sy + 0.5f) * footprint / samplesPerAxis);
-        for (int sx = 0; sx < samplesPerAxis; ++sx) {
-          int px = ix + static_cast<int>((sx + 0.5f) * footprint / samplesPerAxis);
-          accumulateAt(src, px, py, s);
-          ++n;
-        }
-      }
-      float a = n > 0 ? s.a / n : 0.0f;
-      a = std::min(1.0f, a);
-
       Color bg = o.paper;
       if (o.checkerboard) {
         int cell = std::max(2, o.checkerSize);
@@ -88,17 +72,22 @@ void renderImpl(const Source& src, RectI region, int outW, int outH, uint8_t* ds
       }
 
       float sr = 0, sg = 0, sb = 0;
-      if (a > 0.0001f) {
-        sr = (s.r / n) / a / 255.0f;
-        sg = (s.g / n) / a / 255.0f;
-        sb = (s.b / n) / a / 255.0f;
+      int n = 0;
+      for (int sy = 0; sy < samplesPerAxis; ++sy) {
+        int py = iy + static_cast<int>((sy + 0.5f) * footprint / samplesPerAxis);
+        for (int sx = 0; sx < samplesPerAxis; ++sx) {
+          int px = ix + static_cast<int>((sx + 0.5f) * footprint / samplesPerAxis);
+          Color c = src.pixelOver(px, py, bg);
+          sr += c.r;
+          sg += c.g;
+          sb += c.b;
+          ++n;
+        }
       }
-      float outR = sr * a + bg.r / 255.0f * (1.0f - a);
-      float outG = sg * a + bg.g / 255.0f * (1.0f - a);
-      float outB = sb * a + bg.b / 255.0f * (1.0f - a);
-      put(d, static_cast<uint8_t>(std::lround(std::min(1.0f, outR) * 255.0f)),
-          static_cast<uint8_t>(std::lround(std::min(1.0f, outG) * 255.0f)),
-          static_cast<uint8_t>(std::lround(std::min(1.0f, outB) * 255.0f)));
+      float inv = n > 0 ? 1.0f / n : 0.0f;
+      put(d, static_cast<uint8_t>(std::lround(std::min(255.0f, sr * inv))),
+          static_cast<uint8_t>(std::lround(std::min(255.0f, sg * inv))),
+          static_cast<uint8_t>(std::lround(std::min(255.0f, sb * inv))));
     }
   }
 

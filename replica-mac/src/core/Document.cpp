@@ -47,6 +47,7 @@ Layer* Document::addLayer(LayerKind kind, std::string name) {
 }
 
 void Document::insertLayer(int index, std::unique_ptr<Layer> layer) {
+  ++structure_;
   if (!layer || static_cast<int>(layers_.size()) >= kMaxLayers) return;
   index = std::max(0, std::min(index, static_cast<int>(layers_.size())));
   layers_.insert(layers_.begin() + index, std::move(layer));
@@ -55,6 +56,7 @@ void Document::insertLayer(int index, std::unique_ptr<Layer> layer) {
 }
 
 std::unique_ptr<Layer> Document::takeLayer(int index) {
+  ++structure_;
   if (index < 0 || index >= static_cast<int>(layers_.size())) return nullptr;
   auto layer = std::move(layers_[static_cast<size_t>(index)]);
   layers_.erase(layers_.begin() + index);
@@ -64,6 +66,7 @@ std::unique_ptr<Layer> Document::takeLayer(int index) {
 }
 
 bool Document::moveLayer(int from, int to) {
+  ++structure_;
   int count = static_cast<int>(layers_.size());
   if (from < 0 || from >= count) return false;
   to = std::max(0, std::min(to, count - 1));

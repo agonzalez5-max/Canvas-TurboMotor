@@ -45,6 +45,8 @@ class Document {
   Color colorAtRange(int x, int y, int first, int last) const;
 
   // Cambia cuando cambian estructura o propiedades; las capas aportan su revisión.
+  // Cambia sólo al alterar la pila de capas (no con el trazo): sirve para invalidar cachés.
+  uint64_t structureRevision() const { return structure_; }
   uint64_t revision() const;
   uint64_t revisionOf(int index) const;
   // Revisión de un rango de capas [first, last), para cachés por partición.
