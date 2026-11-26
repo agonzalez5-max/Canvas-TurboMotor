@@ -40,8 +40,9 @@ class TileCanvas {
 
   // Relleno por difusión 4-conexo con tolerancia 0..1. Devuelve píxeles cambiados.
   // `clip` (opcional) limita el relleno a la máscara y lo desvanece en su borde.
+  // `reference` (opcional) toma los colores de otra capa pero pinta en ésta.
   size_t floodFill(int x, int y, Color color, float tolerance, Blend mode, float opacity,
-                   const TileCanvas* clip = nullptr);
+                   const TileCanvas* clip = nullptr, const TileCanvas* reference = nullptr);
 
   // Recorta o amplía; conserva el contenido desde (0,0).
   void resize(int w, int h);

@@ -1152,6 +1152,25 @@ static void testTransformUndoExact() {
     }
 }
 
+static void testFillReference() {
+  // La referencia manda: el relleno no cruza su marco aunque el destino esté vacío.
+  TileCanvas target(80, 60);
+  TileCanvas reference(80, 60);
+  for (int y = 20; y < 40; ++y) {
+    for (int x = 20; x < 60; ++x) {
+      bool edge = x == 20 || x == 59 || y == 20 || y == 39;
+      reference.set(x, y, edge ? Color{30, 60, 220, 255} : Color{0, 0, 0, 0});
+    }
+  }
+  size_t changed = target.floodFill(40, 30, Color{240, 200, 40, 255}, 0.1f, Blend::Normal,
+                                    1.0f, nullptr, &reference);
+  assert(changed > 600);
+  assert(target.get(40, 30).a == 255);
+  assert(target.get(10, 30).a == 0);
+  assert(target.get(59, 30).a == 0);   // el borde de la referencia no se pinta
+  assert(target.get(58, 30).a == 255);
+}
+
 static void testFilters() {
   TileCanvas canvas(32, 32);
   for (int y = 0; y < 16; ++y)
@@ -1289,6 +1308,7 @@ int main() {
   testSelectionBoundary();
   testUndoRestoresSize();
   testFilters();
+  testFillReference();
   testTransformUndoExact();
   testTransform();
   std::puts("core_test: OK");

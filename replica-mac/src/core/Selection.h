@@ -28,6 +28,9 @@ class Selection {
   void setPolygon(const std::vector<PointI>& points, SelectMode mode);
   // Región contigua de color parecido desde la semilla (varita).
   void setWand(const TileCanvas& source, int x, int y, float tolerance, SelectMode mode);
+  // Adopta una máscara ya dibujada (máscara rápida).
+  void setFromMask(const TileCanvas& mask);
+
   // Marca todo el documento.
   void selectAll(RectI document);
   void invert(RectI document);

@@ -124,10 +124,18 @@ RectI TileCanvas::stamp(const Brush& b, float x, float y, float pressure, float 
 }
 
 size_t TileCanvas::floodFill(int x, int y, Color color, float tolerance, Blend blend,
-                             float opacity, const TileCanvas* clip) {
+                             float opacity, const TileCanvas* clip,
+                             const TileCanvas* reference) {
   if (x < 0 || y < 0 || x >= w_ || y >= h_) return 0;
   if (clip && clip->get(x, y).a == 0) return 0;
-  Color seed = get(x, y);
+  // La referencia tiene que cubrir la zona; si no, se recorta a su tamaño.
+  auto sample = [&](int px, int py) {
+    if (!reference) return get(px, py);
+    if (px < 0 || py < 0 || px >= reference->width() || py >= reference->height())
+      return Color{0, 0, 0, 0};
+    return reference->get(px, py);
+  };
+  Color seed = sample(x, y);
   int threshold = static_cast<int>(std::max(0.0f, std::min(1.0f, tolerance)) * 255.0f);
   std::vector<uint8_t> visited(static_cast<size_t>(w_) * h_, 0);
   // El núcleo no atraviesa el antialias (alfa < 48); el borde se añade después
@@ -156,13 +164,13 @@ size_t TileCanvas::floodFill(int x, int y, Color color, float tolerance, Blend b
   while (!stack.empty()) {
     auto [sx, sy] = stack.back();
     stack.pop_back();
-    if (!matches(get(sx, sy))) continue;
+    if (!matches(sample(sx, sy))) continue;
 
     int left = sx, right = sx;
-    while (left > 0 && !visited[index(left - 1, sy)] && matches(get(left - 1, sy)) &&
+    while (left > 0 && !visited[index(left - 1, sy)] && matches(sample(left - 1, sy)) &&
            inside(left - 1, sy))
       --left;
-    while (right + 1 < w_ && !visited[index(right + 1, sy)] && matches(get(right + 1, sy)) &&
+    while (right + 1 < w_ && !visited[index(right + 1, sy)] && matches(sample(right + 1, sy)) &&
            inside(right + 1, sy))
       ++right;
 
@@ -184,7 +192,7 @@ size_t TileCanvas::floodFill(int x, int y, Color color, float tolerance, Blend b
       for (int ny : {sy - 1, sy + 1}) {
         if (ny < 0 || ny >= h_) continue;
         size_t ni = index(px, ny);
-        if (!visited[ni] && matches(get(px, ny)) && inside(px, ny)) {
+        if (!visited[ni] && matches(sample(px, ny)) && inside(px, ny)) {
           visited[ni] = 1;
           stack.emplace_back(px, ny);
         }
@@ -202,7 +210,7 @@ size_t TileCanvas::floodFill(int x, int y, Color color, float tolerance, Blend b
         for (int nx = std::max(0, px - 1); nx <= std::min(w_ - 1, px + 1); ++nx) {
           size_t ni = index(nx, ny);
           if (visited[ni]) continue;
-          Color c = get(nx, ny);
+          Color c = sample(nx, ny);
           if (c.a == 0 || c.a >= 48) continue;
           if (!inside(nx, ny)) continue;
           visited[ni] = 2;

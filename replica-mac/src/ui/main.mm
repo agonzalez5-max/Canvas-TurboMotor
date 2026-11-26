@@ -7,6 +7,7 @@
 
 #import "CanvasView.h"
 #import "Localize.h"
+#import "KeyMap.h"
 #import "CurveEditor.h"
 #include "core/BrushPresets.h"
 #include "core/Types.h"
@@ -155,6 +156,16 @@
 @property(nonatomic) int lastFilterKind;
 @property(nonatomic, strong) NSStackView* historyStack;
 @property(nonatomic, strong) NSView* inspectorView;
+@property(nonatomic, strong) NSButton* quickMaskButton;
+@property(nonatomic, strong) NSButton* fillReferenceButton;
+@property(nonatomic, strong) NSWindow* sizeSheet;
+@property(nonatomic, strong) NSTextField* sizeWidthField;
+@property(nonatomic, strong) NSTextField* sizeHeightField;
+@property(nonatomic, strong) NSSegmentedControl* sizeOrient;
+@property(nonatomic) BOOL sizeReplace;
+@property(nonatomic, strong) NSView* prefsGeneral;
+@property(nonatomic, strong) NSView* prefsKeys;
+@property(nonatomic, strong) NSSegmentedControl* prefsTabs;
 @end
 
 @implementation AppDelegate
@@ -240,7 +251,8 @@
 
   NSSlider* quickSize = [self addSlider:@selector(quickSizeChanged:) min:0.5 max:400 value:18
                                    to:toolbar width:170 key:-1];
-  quickSize.toolTip = @"Tamaño";
+  quickSize.toolTip = L(@"Tamaño");
+  quickSize.accessibilityLabel = L(@"Tamaño del pincel");
 
   [toolbar addArrangedSubview:[NSView new]];
   [toolbar addArrangedSubview:[self textButton:L(@"Nuevo") action:@selector(newCanvas:)]];
@@ -341,6 +353,13 @@
 
   if (demo) {
     [self.canvas runVisualDemo];
+    if (const char* gd = std::getenv("CSP_DEMO_GUIDE")) {
+      self.canvas.guideMode = strcmp(gd, "v") == 0 ? GuideSymmetryV
+                              : strcmp(gd, "h") == 0 ? GuideSymmetryH
+                                                     : GuidePerspective;
+      [self.canvas demoGuide];
+    }
+    if (std::getenv("CSP_DEMO_QMASK")) [self.canvas demoQuickMask];
     if (std::getenv("CSP_DEMO_SELECT")) {
       [self.canvas demoSelection];
       if (const char* tf = std::getenv("CSP_DEMO_TRANSFORM")) {
@@ -373,11 +392,81 @@
     });
   }
 
+  if (std::getenv("CSP_A11Y_AUDIT")) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+      NSMutableArray<NSView*>* all = [NSMutableArray array];
+      NSWindow* target = self.window.attachedSheet ?: self.window;
+      NSMutableArray<NSView*>* stack = [NSMutableArray arrayWithObject:target.contentView];
+      while (stack.count) {
+        NSView* v = stack.lastObject;
+        [stack removeLastObject];
+        [all addObject:v];
+        [stack addObjectsFromArray:v.subviews];
+      }
+      int controls = 0, missing = 0;
+      for (NSView* v in all) {
+        BOOL isControl = [v isKindOfClass:NSControl.class] || [v isKindOfClass:NSColorWell.class];
+        if (!isControl || [v isKindOfClass:NSScroller.class]) continue;
+        if ([v isKindOfClass:NSTextField.class] && ![((NSTextField*)v) isEditable] &&
+            ((NSTextField*)v).stringValue.length)
+          continue;  // etiqueta estática: su texto ya es la etiqueta
+        if ([v isKindOfClass:NSTextField.class] && [v.superview isKindOfClass:NSBox.class])
+          continue;  // separador
+        ++controls;
+        NSString* label = v.accessibilityLabel;
+        if (!label.length && [v isKindOfClass:NSButton.class]) {
+          label = [(NSButton*)v title];
+          if (!label.length) label = [(NSButton*)v toolTip];
+        }
+        if (!label.length && [v isKindOfClass:NSSegmentedControl.class] &&
+            ((NSSegmentedControl*)v).segmentCount > 1)
+          label = [(NSSegmentedControl*)v labelForSegment:0];
+        if (!label.length) {
+          ++missing;
+          std::printf("SIN ETIQUETA: %s %s sup=%s txt=\"%s\"\n",
+                      NSStringFromClass(v.class).UTF8String,
+                      NSStringFromRect(v.frame).UTF8String,
+                      NSStringFromClass(v.superview.class).UTF8String,
+                      [v isKindOfClass:NSTextField.class]
+                          ? ((NSTextField*)v).stringValue.UTF8String
+                          : "");
+        }
+      }
+      std::printf("auditoria: %d controles, %d sin etiqueta\n", controls, missing);
+      std::fflush(stdout);
+      exit(missing ? 1 : 0);
+    });
+  }
+  if (const char* pf = std::getenv("CSP_DEMO_PREFS")) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+      [self showPreferences:nil];
+      if (strcmp(pf, "keys") == 0) {
+        self.prefsTabs.selectedSegment = 1;
+        self.prefsGeneral.hidden = YES;
+        self.prefsKeys.hidden = NO;
+      }
+    });
+  }
+  if (std::getenv("CSP_DEMO_NEW")) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+      [self newCanvas:nil];
+    });
+  }
   if (const char* snapshot = std::getenv("CSP_SNAPSHOT")) {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 900 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-      NSView* view = self.window.contentView;
-      NSBitmapImageRep* rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
-      [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
+    const char* delayEnv = std::getenv("CSP_SNAPSHOT_DELAY");
+    int delayMs = delayEnv ? atoi(delayEnv) : 900;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)delayMs * NSEC_PER_MSEC),
+                   dispatch_get_main_queue(), ^{
+      NSWindow* shot = self.window.attachedSheet ?: self.window;
+      NSView* view = shot.contentView;
+      NSBitmapImageRep* rep = nil;
+      (void)shot;
+      if (!rep) {
+        [view layoutSubtreeIfNeeded];
+        [view displayIfNeeded];
+        rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+        [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
+      }
       NSData* png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
       [png writeToFile:[NSString stringWithUTF8String:snapshot] atomically:YES];
       if (std::getenv("CSP_SNAPSHOT_CPU")) {
@@ -646,6 +735,11 @@
   [stack addArrangedSubview:sepFill];
   [stack addArrangedSubview:[self label:L(@"RELLENO") size:10 mono:YES]];
   [self addSliderRow:@"Tolerancia" action:@selector(fillToleranceChanged:) min:0 max:1 value:0.12 key:13 to:stack];
+  self.fillReferenceButton = [NSButton checkboxWithTitle:L(@"Usar capa de abajo")
+                                                   target:self
+                                                   action:@selector(fillReferenceChanged:)];
+  self.fillReferenceButton.controlSize = NSControlSizeSmall;
+  [stack addArrangedSubview:self.fillReferenceButton];
 
   NSBox* sep1 = [NSBox new];
   sep1.title = @"";
@@ -661,6 +755,8 @@
   NSTextField* hField = [NSTextField textFieldWithString:@"1800"];
   wField.tag = 100;
   hField.tag = 101;
+  wField.accessibilityLabel = L(@"Ancho del lienzo");
+  hField.accessibilityLabel = L(@"Alto del lienzo");
   for (NSTextField* f in @[ wField, hField ]) {
     f.translatesAutoresizingMaskIntoConstraints = NO;
     [f.widthAnchor constraintEqualToConstant:64].active = YES;
@@ -724,6 +820,7 @@
   [faRow addArrangedSubview:self.filterALabel];
   NSSlider* fa = [NSSlider sliderWithValue:3 minValue:1 maxValue:40 target:self
                                     action:@selector(filterAChanged:)];
+  fa.accessibilityLabel = L(@"Radio");
   fa.translatesAutoresizingMaskIntoConstraints = NO;
   [fa.widthAnchor constraintEqualToConstant:100].active = YES;
   [faRow addArrangedSubview:fa];
@@ -737,6 +834,7 @@
   [fbRow addArrangedSubview:self.filterBLabel];
   NSSlider* fb = [NSSlider sliderWithValue:0.8 minValue:0 maxValue:2 target:self
                                     action:@selector(filterBChanged:)];
+  fb.accessibilityLabel = L(@"Intensidad");
   fb.translatesAutoresizingMaskIntoConstraints = NO;
   [fb.widthAnchor constraintEqualToConstant:100].active = YES;
   [fbRow addArrangedSubview:fb];
@@ -758,6 +856,7 @@
   modePopup.target = self;
   modePopup.action = @selector(selectModeChanged:);
   [modePopup.widthAnchor constraintEqualToConstant:220].active = YES;
+  modePopup.accessibilityLabel = L(@"Modo de selección");
   self.selectModePopup = modePopup;
   [stack addArrangedSubview:modePopup];
 
@@ -768,6 +867,7 @@
   NSSlider* tol = [NSSlider sliderWithValue:12 minValue:0 maxValue:100 target:self
                                      action:@selector(wandToleranceChanged:)];
   tol.continuous = YES;
+  tol.accessibilityLabel = L(@"Tolerancia de la varita");
   tol.translatesAutoresizingMaskIntoConstraints = NO;
   [tol.widthAnchor constraintEqualToConstant:100].active = YES;
   [tolRow addArrangedSubview:tol];
@@ -805,6 +905,11 @@
   [selRow4 addArrangedSubview:[self textButton:L(@"Aplicar") action:@selector(commitTransformAction:)]];
   [selRow4 addArrangedSubview:[self textButton:L(@"Cancelar") action:@selector(cancelTransformAction:)]];
   [stack addArrangedSubview:selRow4];
+  self.quickMaskButton = [NSButton checkboxWithTitle:L(@"Máscara rápida")
+                                              target:self
+                                              action:@selector(quickMaskAction:)];
+  self.quickMaskButton.controlSize = NSControlSizeSmall;
+  [stack addArrangedSubview:self.quickMaskButton];
 
   NSBox* sepSel = [NSBox new];
   sepSel.title = @"";
@@ -902,6 +1007,7 @@
     NSButton* eye = [NSButton checkboxWithTitle:@"" target:self action:@selector(layerVisibility:)];
     eye.tag = i;
     eye.state = [self.canvas layerVisibleAtIndex:i] ? NSControlStateValueOn : NSControlStateValueOff;
+    eye.accessibilityLabel = [NSString stringWithFormat:@"%@ %d", L(@"Visible"), (int)i + 1];
     [eye.widthAnchor constraintEqualToConstant:16].active = YES;
     [top addArrangedSubview:eye];
 
@@ -912,12 +1018,14 @@
     name.font = [NSFont systemFontOfSize:11];
     name.target = self;
     name.action = @selector(layerName:);
+    name.accessibilityLabel = [NSString stringWithFormat:@"%@ %d", L(@"Nombre de capa"), (int)i + 1];
     [name.widthAnchor constraintGreaterThanOrEqualToConstant:130].active = YES;
     [top addArrangedSubview:name];
     NSButton* pick = [NSButton buttonWithTitle:@"⬚" target:self action:@selector(selectLayer:)];
     pick.tag = i;
     pick.bordered = NO;
-    pick.toolTip = @"Seleccionar capa";
+    pick.toolTip = L(@"Seleccionar capa");
+    pick.accessibilityLabel = L(@"Seleccionar capa");
     [top addArrangedSubview:pick];
     [row addArrangedSubview:top];
 
@@ -933,6 +1041,7 @@
     blend.target = self;
     blend.action = @selector(layerBlend:);
     blend.controlSize = NSControlSizeMini;
+    blend.accessibilityLabel = [NSString stringWithFormat:@"%@ %d", L(@"Modo de mezcla"), (int)i + 1];
     blend.font = [NSFont systemFontOfSize:10];
     [blend.widthAnchor constraintEqualToConstant:86].active = YES;
     [bottom addArrangedSubview:blend];
@@ -944,12 +1053,14 @@
                                            action:@selector(layerOpacity:)];
     opacity.tag = i;
     opacity.controlSize = NSControlSizeMini;
+    opacity.accessibilityLabel = [NSString stringWithFormat:@"%@ %d", L(@"Opacidad de capa"), (int)i + 1];
     [opacity.widthAnchor constraintEqualToConstant:62].active = YES;
     [bottom addArrangedSubview:opacity];
 
     NSButton* mask = [NSButton checkboxWithTitle:@"◐" target:self action:@selector(layerMask:)];
     mask.tag = i;
     mask.state = [self.canvas layerHasMaskAtIndex:i] ? NSControlStateValueOn : NSControlStateValueOff;
+    mask.accessibilityLabel = [NSString stringWithFormat:@"%@ %d", L(@"Máscara de capa"), (int)i + 1];
     mask.font = [NSFont systemFontOfSize:11];
     [bottom addArrangedSubview:mask];
     [row addArrangedSubview:bottom];
@@ -1084,6 +1195,18 @@
   [viewMenu addItemWithTitle:L(@"Rotar +15°") action:@selector(rotateCW:) keyEquivalent:@"."];
   [viewMenu addItemWithTitle:L(@"Rotar −15°") action:@selector(rotateCCW:) keyEquivalent:@","];
   [viewMenu addItemWithTitle:L(@"Restablecer rotación") action:@selector(resetRotation:) keyEquivalent:@""];
+  [viewMenu addItem:[NSMenuItem separatorItem]];
+  NSMenu* guideMenu = [NSMenu new];
+  NSArray* guideNames = @[ @"Ninguna", @"Simetría vertical", @"Simetría horizontal",
+                           @"Perspectiva" ];
+  for (NSUInteger i = 0; i < guideNames.count; ++i) {
+    NSMenuItem* item = [guideMenu addItemWithTitle:L(guideNames[i])
+                                            action:@selector(guideSelected:)
+                                     keyEquivalent:@""];
+    item.tag = (NSInteger)i;
+  }
+  NSMenuItem* guideRoot = [viewMenu addItemWithTitle:L(@"Reglas") action:nil keyEquivalent:@""];
+  guideRoot.submenu = guideMenu;
   viewItem.submenu = viewMenu;
 
   NSMenuItem* toolItem = [NSMenuItem new];
@@ -1110,6 +1233,10 @@
   [selectMenu addItem:[NSMenuItem separatorItem]];
   [selectMenu addItemWithTitle:L(@"Recortar a la selección") action:@selector(cropSelectionAction:) keyEquivalent:@"k"];
   [selectMenu addItemWithTitle:L(@"Transformar") action:@selector(transformAction:) keyEquivalent:@""];
+  [selectMenu addItem:[NSMenuItem separatorItem]];
+  [selectMenu addItemWithTitle:L(@"Máscara rápida") action:@selector(quickMaskMenu:) keyEquivalent:@"m"];
+  selectMenu.itemArray.lastObject.keyEquivalentModifierMask =
+      NSEventModifierFlagCommand | NSEventModifierFlagShift;
   selectItem.submenu = selectMenu;
 
   NSMenuItem* filterItem = [NSMenuItem new];
@@ -1242,6 +1369,22 @@
   [self reloadLayers];
 }
 
+- (void)fillReferenceChanged:(NSButton*)sender {
+  self.canvas.fillReference = sender.state == NSControlStateValueOn;
+}
+
+- (void)guideSelected:(NSMenuItem*)sender {
+  self.canvas.guideMode = (GuideMode)sender.tag;
+  self.status.stringValue = sender.title;
+}
+
+- (void)quickMaskAction:(NSButton*)sender {
+  [self.canvas toggleQuickMask];
+  sender.state = self.canvas.quickMask ? NSControlStateValueOn : NSControlStateValueOff;
+  self.status.stringValue = self.canvas.quickMask ? @"Máscara rápida: blanco añade, negro quita"
+                                                  : @"Máscara aplicada";
+}
+
 - (void)filterMenuAction:(NSMenuItem*)sender {
   [self.filterPopup selectItemAtIndex:sender.tag];
   self.lastFilterKind = -1;
@@ -1285,39 +1428,149 @@
 }
 
 - (void)showPreferences:(id)sender {
-  NSWindow* w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 340, 150)
+  NSWindow* w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 520, 420)
                                             styleMask:NSWindowStyleMaskTitled |
                                                       NSWindowStyleMaskClosable
                                               backing:NSBackingStoreBuffered
                                                 defer:NO];
   w.title = L(@"Preferencias…");
+  w.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
   NSView* content = w.contentView;
+  content.wantsLayer = YES;
+  content.layer.backgroundColor = [NSColor colorWithWhite:0.14 alpha:1.0].CGColor;
 
+  NSSegmentedControl* tabs =
+      [NSSegmentedControl segmentedControlWithLabels:@[ L(@"General"), L(@"Atajos") ]
+                                        trackingMode:NSSegmentSwitchTrackingSelectOne
+                                              target:self
+                                              action:@selector(prefsTabChanged:)];
+  tabs.frame = NSMakeRect(16, 378, 220, 26);
+  tabs.selectedSegment = 0;
+  tabs.accessibilityLabel = L(@"Sección");
+  [content addSubview:tabs];
+
+  NSView* body = [[NSView alloc] initWithFrame:NSMakeRect(12, 12, 496, 356)];
+  body.wantsLayer = YES;
+  body.layer.backgroundColor = [NSColor colorWithWhite:0.18 alpha:1.0].CGColor;
+  body.layer.cornerRadius = 6;
+  [content addSubview:body];
+
+  NSView* gv = [[NSView alloc] initWithFrame:body.bounds];
+  [body addSubview:gv];
   NSTextField* langLabel = [NSTextField labelWithString:L(@"Idioma")];
-  langLabel.frame = NSMakeRect(20, 96, 100, 20);
-  [content addSubview:langLabel];
-  NSPopUpButton* lang = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(130, 92, 180, 26)];
+  langLabel.frame = NSMakeRect(16, 260, 120, 20);
+  [gv addSubview:langLabel];
+  NSPopUpButton* lang = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(150, 256, 200, 26)];
   [lang addItemsWithTitles:@[ @"Español", @"English" ]];
   NSString* current = [NSUserDefaults.standardUserDefaults stringForKey:@"language"] ?: @"es";
   [lang selectItemWithTag:[current isEqualToString:@"en"] ? 1 : 0];
+  lang.accessibilityLabel = L(@"Idioma");
   lang.target = self;
   lang.action = @selector(prefsLanguageChanged:);
-  [content addSubview:lang];
+  [gv addSubview:lang];
 
   NSTextField* themeLabel = [NSTextField labelWithString:L(@"Tema")];
-  themeLabel.frame = NSMakeRect(20, 56, 100, 20);
-  [content addSubview:themeLabel];
-  NSPopUpButton* theme = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(130, 52, 180, 26)];
-  [theme addItemsWithTitles:@[ @"Sistema", @"Claro", @"Oscuro" ]];
+  themeLabel.frame = NSMakeRect(16, 216, 120, 20);
+  [gv addSubview:themeLabel];
+  NSPopUpButton* theme = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(150, 212, 200, 26)];
+  [theme addItemsWithTitles:@[ L(@"Sistema"), L(@"Claro"), L(@"Oscuro") ]];
   NSString* currentTheme = [NSUserDefaults.standardUserDefaults stringForKey:@"theme"] ?: @"system";
   [theme selectItemWithTag:[currentTheme isEqualToString:@"light"] ? 1
                           : [currentTheme isEqualToString:@"dark"] ? 2
                                                                   : 0];
+  theme.accessibilityLabel = L(@"Tema");
   theme.target = self;
   theme.action = @selector(prefsThemeChanged:);
-  [content addSubview:theme];
+  [gv addSubview:theme];
+
+  NSTextField* note = [NSTextField labelWithString:
+      L(@"El tema oscuro se aplica al lienzo; el cromo queda oscuro para no deslumbrar.")];
+  note.font = [NSFont systemFontOfSize:10];
+  note.textColor = NSColor.secondaryLabelColor;
+  note.frame = NSMakeRect(16, 174, 430, 30);
+  note.lineBreakMode = NSLineBreakByWordWrapping;
+  note.maximumNumberOfLines = 2;
+  [gv addSubview:note];
+
+  NSView* kv = [[NSView alloc] initWithFrame:body.bounds];
+  kv.hidden = YES;
+  [body addSubview:kv];
+  NSScrollView* scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(12, 48, 470, 288)];
+  scroll.hasVerticalScroller = YES;
+  scroll.drawsBackground = NO;
+  NSStackView* rows = [[NSStackView alloc] init];
+  rows.orientation = NSUserInterfaceLayoutOrientationVertical;
+  rows.alignment = NSLayoutAttributeLeading;
+  rows.spacing = 2;
+  rows.translatesAutoresizingMaskIntoConstraints = NO;
+  NSArray<NSString*>* actions = KMActionList();
+  for (NSUInteger i = 0; i < actions.count; ++i) {
+    NSStackView* row = [[NSStackView alloc] init];
+    row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    row.spacing = 8;
+    NSTextField* name = [NSTextField labelWithString:KMNameForAction(actions[i])];
+    name.font = [NSFont systemFontOfSize:11];
+    [name.widthAnchor constraintEqualToConstant:240].active = YES;
+    NSTextField* field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 46, 22)];
+    field.stringValue = KMKeyForAction(actions[i]);
+    field.alignment = NSTextAlignmentCenter;
+    field.tag = (NSInteger)i;
+    field.accessibilityLabel = [NSString stringWithFormat:@"%@ (%@)", L(@"Atajo"),
+                                                           KMNameForAction(actions[i])];
+    field.target = self;
+    field.action = @selector(shortcutChanged:);
+    [field.widthAnchor constraintEqualToConstant:46].active = YES;
+    [row addArrangedSubview:name];
+    [row addArrangedSubview:field];
+    [rows addArrangedSubview:row];
+  }
+  [rows.widthAnchor constraintEqualToConstant:430].active = YES;
+  FlippedView* doc = [[FlippedView alloc] initWithFrame:NSMakeRect(0, 0, 430, 700)];
+  [doc addSubview:rows];
+  [rows.topAnchor constraintEqualToAnchor:doc.topAnchor].active = YES;
+  [rows.leadingAnchor constraintEqualToAnchor:doc.leadingAnchor].active = YES;
+  scroll.documentView = doc;
+  [kv addSubview:scroll];
+
+  NSButton* reset = [NSButton buttonWithTitle:L(@"Restablecer atajos")
+                                       target:self
+                                       action:@selector(resetShortcuts:)];
+  reset.bezelStyle = NSBezelStyleRounded;
+  reset.frame = NSMakeRect(12, 12, 180, 26);
+  reset.accessibilityLabel = L(@"Restablecer atajos");
+  [kv addSubview:reset];
+  self.prefsGeneral = gv;
+  self.prefsKeys = kv;
+  self.prefsTabs = tabs;
 
   [self.window beginSheet:w completionHandler:nil];
+}
+
+- (void)prefsTabChanged:(NSSegmentedControl*)sender {
+  self.prefsGeneral.hidden = sender.selectedSegment != 0;
+  self.prefsKeys.hidden = sender.selectedSegment != 1;
+}
+
+- (void)shortcutChanged:(NSTextField*)sender {
+  NSArray<NSString*>* actions = KMActionList();
+  if (sender.tag < 0 || sender.tag >= (NSInteger)actions.count) return;
+  KMSetKeyForAction(actions[sender.tag], sender.stringValue);
+  sender.stringValue = KMKeyForAction(actions[sender.tag]);
+  [self buildMenu];
+}
+
+- (void)resetShortcuts:(id)sender {
+  KMResetDefaults();
+  NSWindow* old = self.window.attachedSheet;
+  if (old) [self.window endSheet:old];
+  [self showPreferences:nil];
+}
+
+- (void)quickMaskMenu:(id)sender {
+  [self.canvas toggleQuickMask];
+  self.quickMaskButton.state = self.canvas.quickMask ? NSControlStateValueOn : NSControlStateValueOff;
+  self.status.stringValue = self.canvas.quickMask ? @"Máscara rápida: blanco añade, negro quita"
+                                                  : @"Máscara aplicada";
 }
 
 - (void)showHelp:(id)sender {
@@ -1463,6 +1716,7 @@
   [alert addButtonWithTitle:@"Guardar"];
   [alert addButtonWithTitle:@"Cancelar"];
   NSTextField* field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 240, 22)];
+  field.accessibilityLabel = L(@"Nombre del pincel");
   field.stringValue = @"Mi pincel";
   alert.accessoryView = field;
   [alert beginSheetModalForWindow:self.window
@@ -1551,42 +1805,139 @@
 - (void)resetRotation:(id)sender { (void)sender; [self.canvas resetRotation]; }
 
 - (void)askCanvasSize:(BOOL)replace {
-  NSAlert* alert = [[NSAlert alloc] init];
-  alert.messageText = replace ? @"Nuevo lienzo" : @"Redimensionar lienzo";
-  alert.informativeText = @"Tamaño en píxeles (16–8000). Redimensionar no borra el contenido.";
-  [alert addButtonWithTitle:replace ? @"Crear" : @"Aplicar"];
-  [alert addButtonWithTitle:@"Cancelar"];
+  NSWindow* w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 380, 302)
+                                            styleMask:NSWindowStyleMaskTitled
+                                              backing:NSBackingStoreBuffered
+                                                defer:NO];
+  w.title = replace ? L(@"Nuevo lienzo") : L(@"Redimensionar lienzo");
+  w.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+  NSView* content = w.contentView;
+  content.wantsLayer = YES;
+  content.layer.backgroundColor = [NSColor colorWithWhite:0.14 alpha:1.0].CGColor;
 
-  NSView* accessory = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 240, 44)];
-  NSTextField* wl = [NSTextField labelWithString:@"Ancho"];
-  NSTextField* hl = [NSTextField labelWithString:@"Alto"];
+  NSTextField* title = [NSTextField labelWithString:w.title];
+  title.font = [NSFont systemFontOfSize:15 weight:NSFontWeightSemibold];
+  title.frame = NSMakeRect(20, 262, 340, 20);
+  [content addSubview:title];
+
+  NSTextField* note = [NSTextField labelWithString:
+      replace ? L(@"Tamaño en píxeles (16–8000).")
+              : L(@"Tamaño en píxeles (16–8000). Redimensionar no borra el contenido.")];
+  note.font = [NSFont systemFontOfSize:10];
+  note.textColor = NSColor.secondaryLabelColor;
+  note.frame = NSMakeRect(20, 236, 340, 20);
+  note.lineBreakMode = NSLineBreakByTruncatingTail;
+  [content addSubview:note];
+
+  NSTextField* presetLabel = [NSTextField labelWithString:L(@"Tamaño predefinido")];
+  presetLabel.font = [NSFont systemFontOfSize:10];
+  presetLabel.frame = NSMakeRect(20, 208, 200, 14);
+  [content addSubview:presetLabel];
+  NSPopUpButton* preset = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(20, 178, 340, 26)];
+  [preset addItemsWithTitles:@[ L(@"Personalizado"), L(@"Pantalla 1920×1080"), L(@"A4 300 ppp"),
+                                L(@"Cuadrada 1500"), L(@"Pizarra 2400×1800") ]];
+  preset.accessibilityLabel = L(@"Tamaño predefinido");
+  preset.controlSize = NSControlSizeSmall;
+  preset.font = [NSFont systemFontOfSize:11];
+  preset.target = self;
+  preset.action = @selector(sizePresetChanged:);
+  [content addSubview:preset];
+
+  NSTextField* wl = [NSTextField labelWithString:L(@"Ancho")];
+  NSTextField* hl = [NSTextField labelWithString:L(@"Alto")];
   wl.font = hl.font = [NSFont systemFontOfSize:10];
-  wl.frame = NSMakeRect(0, 24, 90, 16);
-  hl.frame = NSMakeRect(126, 24, 90, 16);
-  NSTextField* w = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 90, 24)];
-  NSTextField* h = [[NSTextField alloc] initWithFrame:NSMakeRect(126, 0, 90, 24)];
-  w.stringValue = [NSString stringWithFormat:@"%d", replace ? 2400 : self.canvas.canvasWidth];
-  h.stringValue = [NSString stringWithFormat:@"%d", replace ? 1800 : self.canvas.canvasHeight];
-  [accessory addSubview:wl];
-  [accessory addSubview:hl];
-  [accessory addSubview:w];
-  [accessory addSubview:h];
-  alert.accessoryView = accessory;
+  wl.frame = NSMakeRect(20, 152, 160, 14);
+  hl.frame = NSMakeRect(200, 152, 160, 14);
+  NSTextField* wf = [[NSTextField alloc] initWithFrame:NSMakeRect(20, 122, 160, 26)];
+  NSTextField* hf = [[NSTextField alloc] initWithFrame:NSMakeRect(200, 122, 160, 26)];
+  wf.accessibilityLabel = L(@"Ancho");
+  hf.accessibilityLabel = L(@"Alto");
+  wf.stringValue = [NSString stringWithFormat:@"%d", replace ? 2400 : self.canvas.canvasWidth];
+  hf.stringValue = [NSString stringWithFormat:@"%d", replace ? 1800 : self.canvas.canvasHeight];
+  [content addSubview:wl];
+  [content addSubview:hl];
+  [content addSubview:wf];
+  [content addSubview:hf];
 
-  [alert beginSheetModalForWindow:self.window
-                completionHandler:^(NSModalResponse response) {
-                  if (response != NSModalResponseOK) return;
-                  int width = std::min(8000, std::max(16, w.intValue));
-                  int height = std::min(8000, std::max(16, h.intValue));
-                  if (replace) {
-                    [self.canvas newCanvasWithWidth:width height:height];
-                    [self reloadLayers];
-                  } else {
-                    [self.canvas resizeCanvasToWidth:width height:height];
-                  }
-                  [self syncControls];
-                }];
+  NSSegmentedControl* orient =
+      [NSSegmentedControl segmentedControlWithLabels:@[ L(@"Horizontal"), L(@"Vertical") ]
+                                        trackingMode:NSSegmentSwitchTrackingSelectOne
+                                              target:self
+                                              action:@selector(sizeOrientationChanged:)];
+  orient.frame = NSMakeRect(20, 86, 340, 24);
+  orient.selectedSegment = 0;
+  orient.accessibilityLabel = L(@"Orientación");
+  [content addSubview:orient];
+
+  NSButton* cancel = [NSButton buttonWithTitle:L(@"Cancelar") target:self
+                                        action:@selector(cancelSizeSheet:)];
+  cancel.bezelStyle = NSBezelStyleRounded;
+  cancel.controlSize = NSControlSizeSmall;
+  cancel.frame = NSMakeRect(180, 20, 90, 30);
+  cancel.keyEquivalent = @"\e";
+  [content addSubview:cancel];
+  NSButton* ok = [NSButton buttonWithTitle:replace ? L(@"Crear") : L(@"Aplicar")
+                                    target:self
+                                    action:@selector(applySizeSheet:)];
+  ok.bezelStyle = NSBezelStyleRounded;
+  ok.controlSize = NSControlSizeSmall;
+  ok.frame = NSMakeRect(276, 20, 90, 30);
+  ok.keyEquivalent = @"\r";
+  [content addSubview:ok];
+
+  self.sizeSheet = w;
+  self.sizeWidthField = wf;
+  self.sizeHeightField = hf;
+  self.sizeOrient = orient;
+  self.sizeReplace = replace;
+  [self.window beginSheet:w completionHandler:nil];
 }
+
+- (void)sizePresetChanged:(NSPopUpButton*)sender {
+  int widths[] = {0, 1920, 2480, 1500, 2400};
+  int heights[] = {0, 1080, 3508, 1500, 1800};
+  NSInteger tag = sender.indexOfSelectedItem;
+  if (tag <= 0 || tag >= 5) return;
+  BOOL portrait = self.sizeOrient.selectedSegment == 1;
+  self.sizeWidthField.intValue = portrait ? heights[tag] : widths[tag];
+  self.sizeHeightField.intValue = portrait ? widths[tag] : heights[tag];
+}
+
+- (void)sizeOrientationChanged:(NSSegmentedControl*)sender {
+  int tmp = self.sizeWidthField.intValue;
+  self.sizeWidthField.intValue = self.sizeHeightField.intValue;
+  self.sizeHeightField.intValue = tmp;
+  NSPopUpButton* p = nil;
+  for (NSView* v in self.sizeSheet.contentView.subviews)
+    if ([v isKindOfClass:NSPopUpButton.class]) p = (NSPopUpButton*)v;
+  if (p && p.indexOfSelectedItem > 0) {
+    NSInteger tag = p.indexOfSelectedItem;
+    [self sizePresetChanged:p];
+    (void)sender;
+    (void)tag;
+  }
+}
+
+- (void)cancelSizeSheet:(id)sender {
+  (void)sender;
+  if (self.sizeSheet) [self.window endSheet:self.sizeSheet];
+}
+
+- (void)applySizeSheet:(id)sender {
+  (void)sender;
+  int width = std::min(8000, std::max(16, self.sizeWidthField.intValue));
+  int height = std::min(8000, std::max(16, self.sizeHeightField.intValue));
+  if (self.sizeReplace) {
+    [self.canvas newCanvasWithWidth:width height:height];
+    [self reloadLayers];
+  } else {
+    [self.canvas resizeCanvasToWidth:width height:height];
+  }
+  [self syncControls];
+  if (self.sizeSheet) [self.window endSheet:self.sizeSheet];
+}
+
+#import <objc/runtime.h>
 
 - (void)newCanvas:(id)sender {
   (void)sender;

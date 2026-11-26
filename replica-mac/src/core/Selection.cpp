@@ -165,6 +165,16 @@ void Selection::setWand(const TileCanvas& source, int x, int y, float tolerance,
   combine(shape, mode, doc);
 }
 
+void Selection::setFromMask(const TileCanvas& mask) {
+  ensureSize(mask.bounds());
+  for (int y = 0; y < std::min(mask.height(), mask_.height()); ++y)
+    for (int x = 0; x < std::min(mask.width(), mask_.width()); ++x) {
+      uint8_t a = mask.get(x, y).a;
+      mask_.set(x, y, Color{0, 0, 0, a});
+    }
+  recomputeBounds();
+}
+
 void Selection::selectAll(RectI document) {
   TileCanvas shape(std::max(1, document.w), std::max(1, document.h));
   for (int y = 0; y < shape.height(); ++y)

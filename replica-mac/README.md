@@ -19,6 +19,7 @@ Este directorio contiene la auditoría del material ya existente, el plan por fa
 | F2 documento, capas y `.crea` | **hecha** — gate G2 cumplido (oráculo de mezcla queda para F6) |
 | F3 motor de pincel | **cerrada** — curvas, puntas, aerógrafo, acuarela, dedo, presets y banco |
 | F4 render GPU | **cerrada** — shader de mezcla, caché por capa, oráculo y reserva CPU |
+| F5 superficie de producto | **en curso** — selección, transformación, filtros, reglas, i18n y preferencias; falta la tarea guiada cronometrada |
 
 ## Compilar y ejecutar
 
@@ -53,7 +54,7 @@ capa; panel de capas y diálogo de tamaño de documento.
 
 Autoguardado cada 30 s en `~/Library/Application Support/ReplicaCSP/` y recuperación al abrir.
 
-Límites actuales: sin GPU, sin grupos/ajustes y sin oráculo de mezcla (F4/F6). La tableta física aún
+Límites actuales: sin grupos/ajustes ni oráculo de mezcla de capas (F6). La tableta física aún
 no está validada en el gate. Con muchas capas el blit de particiones encarece el fotograma.
 
 ## Documentos

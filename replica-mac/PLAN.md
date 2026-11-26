@@ -185,7 +185,7 @@ Riesgo: divergencias de redondeo (mitigación: oráculo dorado y tolerancia fija
 
 ---
 
-### F5 — UI de producto (15 días)
+### F5 — UI de producto (15 días) — **en curso**
 
 **Objetivo**: que la app se pueda usar sin conocer atajos.
 

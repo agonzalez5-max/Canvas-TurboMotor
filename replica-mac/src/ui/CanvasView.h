@@ -4,6 +4,13 @@
 
 class TileCanvas;
 
+typedef NS_ENUM(NSInteger, GuideMode) {
+  GuideNone = 0,
+  GuideSymmetryV,
+  GuideSymmetryH,
+  GuidePerspective,
+};
+
 typedef NS_ENUM(NSInteger, CanvasTool) {
   CanvasToolBrush = 0,
   CanvasToolPencil,
@@ -139,6 +146,15 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 // Filtros: se aplican a la selección o a toda la capa activa, con undo.
 - (void)applyFilter:(int)kind a:(CGFloat)a b:(CGFloat)b c:(CGFloat)c;
 
+// Máscara rápida: pintar blanco añade a la selección, negro quita.
+// Relleno tomando como referencia la capa de abajo (para lineart).
+@property(nonatomic) BOOL fillReference;
+
+// Reglas: simetría de trazo o líneas de fuga hacia un punto.
+@property(nonatomic) GuideMode guideMode;
+@property(nonatomic, readonly) BOOL quickMask;
+- (void)toggleQuickMask;
+
 // Transformación de la selección: arrastrar mueve; los botones voltean, rotan y escalan.
 @property(nonatomic, readonly) BOOL transforming;
 - (void)beginTransform;
@@ -149,6 +165,9 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 - (void)rotateSelection:(int)degrees;
 - (void)scaleSelection:(CGFloat)factor;
 - (void)demoTransform;
+- (void)demoQuickMask;
+- (void)demoGuide;
+- (void)latchRayAt:(float)x y:(float)y;
 
 // Historial: lista de pasos aplicados y salto a cualquiera de ellos.
 - (NSInteger)historyCount;

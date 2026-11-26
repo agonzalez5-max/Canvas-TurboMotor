@@ -17,6 +17,7 @@
 #include "core/TextureAtlas.h"
 #include "core/Transform.h"
 #import "Localize.h"
+#import "KeyMap.h"
 #import "MetalCompositor.h"
 #include "core/DocumentHistory.h"
 #include "core/DocumentIO.h"
@@ -74,6 +75,13 @@ static NSColor* colorFromColor(Color c) {
   uint64_t _antsKey;
   uint64_t _selectionRevision;
   BOOL _transforming;
+  BOOL _quickMaskOn;
+  std::unique_ptr<TileCanvas> _quickMask;
+  GuideMode _guideMode;
+  std::unique_ptr<StrokeEngine> _mirrorEngine;
+  NSPoint _vanishing;
+  float _guideAngle;
+  BOOL _guideAngleSet;
   std::unique_ptr<TileCanvas> _floatSrc;
   RectI _floatRect;
   RectI _transformCover;
@@ -134,6 +142,7 @@ static NSColor* colorFromColor(Color c) {
     _layerHistory = std::make_unique<DocumentHistory>(120);
     _queue = std::make_unique<SampleQueue>(8192);
     _engine = std::make_unique<StrokeEngine>();
+  _vanishing = NSMakePoint(1200, 700);
 
     _forceCpu = getenv("CSP_CPU") != nullptr;
     _metal = [MetalCompositor shared];
@@ -247,6 +256,7 @@ static NSColor* colorFromColor(Color c) {
   }
   _doc->bumpRevision();
   _selection->resize(_doc->bounds());
+  if (_quickMaskOn) _quickMask = std::make_unique<TileCanvas>(width, height);
   _dirty = YES;
   _cam = NSMakePoint(width / 2.0, height / 2.0);
 }
@@ -869,6 +879,86 @@ static NSColor* colorFromColor(Color c) {
 
 #pragma mark - Selección
 
+- (GuideMode)guideMode { return _guideMode; }
+
+- (void)setGuideMode:(GuideMode)mode {
+  if (mode == _guideMode) return;
+  _guideMode = mode;
+  if (mode == GuidePerspective) _vanishing = NSMakePoint(_doc->width() / 2, _doc->height() * 0.35);
+  [self setNeedsDisplay:YES];
+}
+
+- (StrokeSample)guidedSample:(StrokeSample)s {
+  float cx = _doc->width() * 0.5f, cy = _doc->height() * 0.5f;
+  if (_guideMode == GuideSymmetryV) {
+    s.x = 2 * cx - s.x;
+  } else if (_guideMode == GuideSymmetryH) {
+    s.y = 2 * cy - s.y;
+  } else if (_guideMode == GuidePerspective) {
+    // Una sola fuga por trazo: evita saltar de rayo al temblar.
+    if (!_guideAngleSet) [self latchRayAt:s.x y:s.y];
+    float dx = std::cos(_guideAngle), dy = std::sin(_guideAngle);
+    float t = (s.x - _vanishing.x) * dx + (s.y - _vanishing.y) * dy;
+    s.x = _vanishing.x + dx * t;
+    s.y = _vanishing.y + dy * t;
+  }
+  return s;
+}
+
+- (void)latchRayAt:(float)x y:(float)y {
+  float best = 1e30f;
+  for (int i = -4; i <= 4; ++i) {
+    float ang = i * (float)M_PI / 9.0f;
+    float dx = std::cos(ang), dy = std::sin(ang);
+    float t = (x - _vanishing.x) * dx + (y - _vanishing.y) * dy;
+    float px = _vanishing.x + dx * t, py = _vanishing.y + dy * t;
+    float d = (px - x) * (px - x) + (py - y) * (py - y);
+    if (d < best) {
+      best = d;
+      _guideAngle = ang;
+    }
+  }
+  _guideAngleSet = YES;
+}
+
+- (void)beginMirror:(const StrokeSample&)s clip:(const TileCanvas*)clip {
+  _mirrorEngine = std::make_unique<StrokeEngine>();
+  _mirrorEngine->begin(*[self layerCanvas], *_brush, (uint32_t)Stats::nowNs() + 17, clip);
+  _mirrorEngine->feed([self guidedSample:s]);
+}
+
+- (void)endMirror {
+  if (!_mirrorEngine) return;
+  _mirrorEngine->end(*[self layerCanvas]);
+  _mirrorEngine.reset();
+}
+
+- (BOOL)quickMask { return _quickMaskOn; }
+
+- (void)toggleQuickMask {
+  if (_engine->active()) return;
+  if (!_quickMaskOn) {
+    _quickMask = std::make_unique<TileCanvas>(_doc->width(), _doc->height());
+    if (_selection->active()) {
+      RectI b = _selection->bounds().intersected(_doc->bounds());
+      for (int y = b.y; y < b.bottom(); ++y)
+        for (int x = b.x; x < b.right(); ++x) {
+          uint8_t a = _selection->alphaAt(x, y);
+          if (a) _quickMask->set(x, y, Color{255, 255, 255, a});
+        }
+    }
+    _quickMaskOn = YES;
+    self.tool = CanvasToolBrush;
+  } else {
+    // Al salir se vuelca como selección; una máscara vacía deselecciona.
+    _selection->setFromMask(*_quickMask);
+    _quickMask.reset();
+    _quickMaskOn = NO;
+    [self selectionChanged];
+  }
+  [self setNeedsDisplay:YES];
+}
+
 - (void)demoSelection {
   RectI r = RectI{_doc->width() / 6, _doc->height() / 6, _doc->width() / 3,
                   _doc->height() / 3};
@@ -1127,6 +1217,57 @@ static NSColor* colorFromColor(Color c) {
   [self refreshFloat];
 }
 
+- (void)demoGuide {
+  Brush b = _toolBrushes[0];
+  b.radius = 26.0f;
+  b.hardness = 0.85f;
+  b.mode = Blend::Normal;
+  b.color = Color{220, 60, 90, 255};
+  _undo->beginStroke(*[self layerCanvas]);
+  _engine->begin(*[self layerCanvas], b, 9);
+  BOOL mirror = _guideMode == GuideSymmetryV || _guideMode == GuideSymmetryH;
+  _guideAngleSet = NO;
+  if (!mirror) [self latchRayAt:1900.0f y:900.0f];
+  for (int i = 0; i <= 24; ++i) {
+    StrokeSample s;
+    float t = i / 24.0f;
+    s.x = 1900.0f + 150.0f * t + 60.0f * std::sin(t * 6.0f);
+    s.y = 900.0f + 360.0f * t;
+    if (mirror && i == 0) {
+      _mirrorEngine = std::make_unique<StrokeEngine>();
+      _mirrorEngine->begin(*[self layerCanvas], b, 26);
+    }
+    _engine->feed(mirror ? s : [self guidedSample:s]);
+    if (_mirrorEngine) _mirrorEngine->feed([self guidedSample:s]);
+  }
+  _engine->end(*[self layerCanvas]);
+  [self endMirror];
+  _undo->endStroke();
+  [self pushHistory:'p' layer:_doc->active() label:@"Regla"];
+  [self setNeedsDisplay:YES];
+}
+
+- (void)demoQuickMask {
+  [self toggleQuickMask];
+  if (!_quickMaskOn) return;
+  Brush b = _toolBrushes[0];
+  b.radius = 90.0f;
+  b.hardness = 0.7f;
+  b.mode = Blend::Normal;
+  for (int pass = 0; pass < 2; ++pass) {
+    b.color = Color{255, 255, 255, 255};
+    b.mode = pass == 0 ? Blend::Normal : Blend::Erase;
+    _undo->beginStroke(*_quickMask);
+    _engine->begin(*_quickMask, b, 5 + pass);
+    traceShape(*_engine, ShapeKind::Line, 300.0f, 500.0f + pass * 120.0f, 1500.0f,
+               500.0f + pass * 120.0f, 1.0f);
+    _engine->end(*_quickMask);
+    _undo->endStroke();
+  }
+  _selection->setFromMask(*_quickMask);
+  [self setNeedsDisplay:YES];
+}
+
 - (void)demoTransform {
   [self beginTransform];
   if (!_transforming) return;
@@ -1223,6 +1364,7 @@ static NSColor* colorFromColor(Color c) {
   }
   _doc->resizeCanvas(width, height);
   _selection->resize(_doc->bounds());
+  if (_quickMaskOn) _quickMask = std::make_unique<TileCanvas>(width, height);
   _cacheRevision = 0;
   [self fitToWindow];
   [self selectionChanged];
@@ -1684,6 +1826,8 @@ static NSColor* colorFromColor(Color c) {
     CGContextRestoreGState(ctx);
   }
 
+  [self drawGuidesInContext:ctx];
+  [self drawQuickMaskInContext:ctx];
   [self drawSelectionInContext:ctx];
   [self drawBorderInContext:ctx];
   [self drawCursorInContext:ctx];
@@ -1694,7 +1838,81 @@ static NSColor* colorFromColor(Color c) {
   CGContextRestoreGState(ctx);
 }
 
+- (void)drawGuidesInContext:(CGContextRef)ctx {
+  if (_guideMode == GuideNone) return;
+  CGRect b = self.bounds;
+  CGContextSaveGState(ctx);
+  CGContextSetLineWidth(ctx, 1.0);
+  if (_guideMode == GuideSymmetryV || _guideMode == GuideSymmetryH) {
+    CGFloat dash[2] = {6, 5};
+    CGContextSetLineDash(ctx, 0, dash, 2);
+    CGColorRef magenta = CGColorCreateGenericRGB(0.85, 0.25, 0.85, 0.55);
+    CGContextSetStrokeColorWithColor(ctx, magenta);
+    CGColorRelease(magenta);
+    NSPoint a = _guideMode == GuideSymmetryV
+                    ? [self viewFromCanvas:NSMakePoint(_doc->width() * 0.5f, 0)]
+                    : [self viewFromCanvas:NSMakePoint(0, _doc->height() * 0.5f)];
+    NSPoint z = _guideMode == GuideSymmetryV
+                    ? [self viewFromCanvas:NSMakePoint(_doc->width() * 0.5f, _doc->height())]
+                    : [self viewFromCanvas:NSMakePoint(_doc->width(), _doc->height() * 0.5f)];
+    CGContextMoveToPoint(ctx, a.x, a.y);
+    CGContextAddLineToPoint(ctx, z.x, z.y);
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+    return;
+  }
+
+  CGColorRef cyan = CGColorCreateGenericRGB(0.2, 0.75, 0.9, 0.35);
+  CGContextSetStrokeColorWithColor(ctx, cyan);
+  CGColorRelease(cyan);
+  NSPoint vp = [self viewFromCanvas:_vanishing];
+  for (int i = -4; i <= 4; ++i) {
+    float ang = i * (float)M_PI / 9.0f;
+    CGContextMoveToPoint(ctx, vp.x, vp.y);
+    CGContextAddLineToPoint(ctx, vp.x + std::cos(ang) * b.size.width * 2,
+                            vp.y + std::sin(ang) * b.size.width * 2);
+    CGContextStrokePath(ctx);
+  }
+  CGFloat dash2[2] = {3, 4};
+  CGContextSetLineDash(ctx, 0, dash2, 2);
+  NSPoint h1 = [self viewFromCanvas:NSMakePoint(0, _vanishing.y)];
+  NSPoint h2 = [self viewFromCanvas:NSMakePoint(_doc->width(), _vanishing.y)];
+  CGContextMoveToPoint(ctx, h1.x, h1.y);
+  CGContextAddLineToPoint(ctx, h2.x, h2.y);
+  CGContextStrokePath(ctx);
+  CGContextRestoreGState(ctx);
+}
+
+- (void)drawQuickMaskInContext:(CGContextRef)ctx {
+  if (!_quickMaskOn || !_quickMask) return;
+  RectI view = [self visibleCanvas].intersected(_doc->bounds());
+  if (view.empty()) return;
+  int step = std::max(1, (int)std::lround(4.0 / std::max(0.05, (double)_zoom)));
+  CGContextSaveGState(ctx);
+  CGColorRef red = CGColorCreateGenericRGB(0.95, 0.15, 0.2, 0.4);
+  CGContextSetFillColorWithColor(ctx, red);
+  CGColorRelease(red);
+  // Tramos horizontales contiguos: menos rectángulos que píxel a píxel.
+  for (int y = view.y; y < view.bottom(); y += step) {
+    int runStart = -1;
+    for (int x = view.x; x <= view.right(); x += step) {
+      BOOL on = x < view.right() && _quickMask->get(x, y).a >= 96;
+      if (on && runStart < 0) runStart = x;
+      if (!on && runStart >= 0) {
+        NSPoint a = [self viewFromCanvas:NSMakePoint(runStart, y)];
+        NSPoint b = [self viewFromCanvas:NSMakePoint(x, y + step)];
+        CGRect box = CGRectMake(std::min(a.x, b.x), std::min(a.y, b.y), std::fabs(b.x - a.x),
+                                std::fabs(b.y - a.y));
+        CGContextFillRect(ctx, box);
+        runStart = -1;
+      }
+    }
+  }
+  CGContextRestoreGState(ctx);
+}
+
 - (void)drawSelectionInContext:(CGContextRef)ctx {
+  if (_quickMaskOn) return;  // la máscara ya se ve; el contorno sólo estorba
   if (_transforming) {
     RectI placed = [self placedRect];
     NSPoint a = [self viewFromCanvas:NSMakePoint(placed.x, placed.y)];
@@ -1974,8 +2192,16 @@ static NSColor* colorFromColor(Color c) {
 
   if (_tool == CanvasToolFill) {
     _undo->beginStroke(*[self layerCanvas]);
+    const TileCanvas* reference = nullptr;
+    int index = _doc->activeIndex();
+    if (_fillReference)
+      for (int i = index - 1; i >= 0; --i) {
+        if (!_doc->layer(i).props().visible) continue;
+        reference = &_doc->layer(i).pixels();
+        break;
+      }
     [self layerCanvas]->floodFill((int)p.x, (int)p.y, _brush->color, (float)_fillTolerance,
-                                  Blend::Normal, _brush->opacity, [self clipMask]);
+                                  Blend::Normal, _brush->opacity, [self clipMask], reference);
     if (_undo->endStroke()) [self pushHistory:'p' layer:_doc->active() label:@"Relleno"];
     [self setNeedsDisplay:YES];
     [self notify];
@@ -1991,6 +2217,25 @@ static NSColor* colorFromColor(Color c) {
     return;
   }
 
+  _guideAngleSet = NO;
+  if (_quickMaskOn) {
+    _strokeActive = YES;
+    _lastPoint = p;
+    Brush qb = *_brush;
+    BOOL dark = (0.2126f * _brush->color.r + 0.7152f * _brush->color.g +
+                 0.0722f * _brush->color.b) < 128.0f;
+    // La máscara es de alfa: el negro no puede pintar, tiene que borrar.
+    qb.color = Color{255, 255, 255, 255};
+    qb.mode = dark ? Blend::Erase : Blend::Normal;
+    _undo->beginStroke(*_quickMask);
+    _engine->begin(*_quickMask, qb, (uint32_t)Stats::nowNs());
+    StrokeSample s = [self sampleFor:event at:v];
+    _engine->feed(s);
+    _engine->flush(*_quickMask);
+    [self setNeedsDisplay:YES];
+    return;
+  }
+
   // Pincel, lápiz y borrador.
   _strokeActive = YES;
   _lastPoint = p;
@@ -1998,6 +2243,8 @@ static NSColor* colorFromColor(Color c) {
   _engine->begin(*[self layerCanvas], *_brush, (uint32_t)Stats::nowNs(), [self clipMask]);
   StrokeSample s = [self sampleFor:event at:v];
   _engine->feed(s);
+  if (_guideMode == GuideSymmetryV || _guideMode == GuideSymmetryH)
+    [self beginMirror:s clip:[self clipMask]];
   _engine->flush(*[self layerCanvas]);
   [self setNeedsDisplay:YES];
   [self notify];
@@ -2111,10 +2358,20 @@ static NSColor* colorFromColor(Color c) {
     [self notify];
     return;
   }
+  if (_strokeActive && _quickMaskOn) {
+    _strokeActive = NO;
+    [self drainSamples];
+    _engine->end(*_quickMask);
+    _undo->endStroke();
+    _selection->setFromMask(*_quickMask);
+    [self selectionChanged];
+    return;
+  }
   if (_strokeActive) {
     _strokeActive = NO;
     [self drainSamples];
     _engine->end(*[self layerCanvas]);
+    [self endMirror];
     Layer* layer = _doc->active();
     if (_undo->endStroke()) [self pushHistory:'p' layer:layer];
     [self setNeedsDisplay:YES];
@@ -2211,6 +2468,10 @@ static NSColor* colorFromColor(Color c) {
       _shapeActive = NO;
       _strokeActive = NO;
       _engine->cancel(*[self layerCanvas]);
+      if (_mirrorEngine) {
+        _mirrorEngine->cancel(*[self layerCanvas]);
+        _mirrorEngine.reset();
+      }
       _undo->discardStroke();
       [self setNeedsDisplay:YES];
       [self notify];
@@ -2248,29 +2509,34 @@ static NSColor* colorFromColor(Color c) {
     return;
   }
 
-  if ([key isEqualToString:@"b"]) { self.tool = CanvasToolBrush; return; }
-  if ([key isEqualToString:@"n"]) { self.tool = CanvasToolPencil; return; }
-  if ([key isEqualToString:@"e"]) { self.tool = CanvasToolEraser; return; }
-  if ([key isEqualToString:@"g"]) { self.tool = CanvasToolFill; return; }
-  if ([key isEqualToString:@"l"]) { self.tool = CanvasToolLine; return; }
-  if ([key isEqualToString:@"r"]) { self.tool = CanvasToolRect; return; }
-  if ([key isEqualToString:@"o"]) { self.tool = CanvasToolEllipse; return; }
-  if ([key isEqualToString:@"i"]) { self.tool = CanvasToolPicker; return; }
-  if ([key isEqualToString:@"h"]) { self.tool = CanvasToolHand; return; }
-  if ([key isEqualToString:@"m"]) { self.tool = CanvasToolSelectRect; return; }
-  if ([key isEqualToString:@"q"]) { self.tool = CanvasToolLasso; return; }
-  if ([key isEqualToString:@"w"]) { self.tool = CanvasToolWand; return; }
-  if ([key isEqualToString:@"t"]) { self.tool = CanvasToolTransform; return; }
-  if ([key isEqualToString:@","]) { [self rotateBy:-M_PI / 12]; return; }
-  if ([key isEqualToString:@"."]) { [self rotateBy:M_PI / 12]; return; }
-  if ([key isEqualToString:@"["]) {
-    [self setRadius:_brush->radius / 1.12];
-    if (self.onBrushChanged) self.onBrushChanged();
-    return;
-  }
-  if ([key isEqualToString:@"]"]) {
-    [self setRadius:_brush->radius * 1.12];
-    if (self.onBrushChanged) self.onBrushChanged();
+  NSString* action = KMActionForKey(key);
+  if (action) {
+    if ([action hasPrefix:@"tool."]) {
+      static NSDictionary* tools;
+      static dispatch_once_t once;
+      dispatch_once(&once, ^{
+        tools = @{
+          @"tool.brush" : @(CanvasToolBrush), @"tool.pencil" : @(CanvasToolPencil),
+          @"tool.eraser" : @(CanvasToolEraser), @"tool.fill" : @(CanvasToolFill),
+          @"tool.line" : @(CanvasToolLine), @"tool.rect" : @(CanvasToolRect),
+          @"tool.ellipse" : @(CanvasToolEllipse), @"tool.picker" : @(CanvasToolPicker),
+          @"tool.hand" : @(CanvasToolHand), @"tool.marquee" : @(CanvasToolSelectRect),
+          @"tool.lasso" : @(CanvasToolLasso), @"tool.wand" : @(CanvasToolWand),
+          @"tool.transform" : @(CanvasToolTransform),
+        };
+      });
+      self.tool = (CanvasTool)[tools[action] integerValue];
+    } else if ([action isEqualToString:@"brush.smaller"]) {
+      [self setRadius:_brush->radius / 1.12];
+      if (self.onBrushChanged) self.onBrushChanged();
+    } else if ([action isEqualToString:@"brush.bigger"]) {
+      [self setRadius:_brush->radius * 1.12];
+      if (self.onBrushChanged) self.onBrushChanged();
+    } else if ([action isEqualToString:@"view.rotateCW"]) {
+      [self rotateBy:M_PI / 12];
+    } else if ([action isEqualToString:@"view.rotateCCW"]) {
+      [self rotateBy:-M_PI / 12];
+    }
     return;
   }
   [super keyDown:event];
@@ -2289,8 +2555,9 @@ static NSColor* colorFromColor(Color c) {
   (void)timer;
   if (_queue->pending() > 0) [self drainSamples];
   if (_strokeActive && _engine->active() && _engine->brush().flowTime) {
-    _engine->idle(*[self layerCanvas], 1.0f / 120.0f);
-    _engine->flush(*[self layerCanvas]);
+    TileCanvas& target = (_quickMaskOn && _quickMask) ? *_quickMask : *[self layerCanvas];
+    _engine->idle(target, 1.0f / 120.0f);
+    _engine->flush(target);
     [self setNeedsDisplay:YES];
   }
   if (++_tickCount % 6 == 0) [self notify];
@@ -2302,11 +2569,14 @@ static NSColor* colorFromColor(Color c) {
   _queue->drain(batch);
   if (batch.empty()) return;
 
+  BOOL mirror = _mirrorEngine != nullptr;
   for (const StrokeSample& s : batch) {
     _stats.event();
-    _engine->feed(s);
+    _engine->feed(mirror ? s : [self guidedSample:s]);
+    if (_mirrorEngine) _mirrorEngine->feed([self guidedSample:s]);
   }
-  _engine->flush(*[self layerCanvas]);
+  _engine->flush(_quickMaskOn && _quickMask ? *_quickMask : *[self layerCanvas]);
+  if (_mirrorEngine) _mirrorEngine->flush(*[self layerCanvas]);
   if (self.onViewChanged) self.onViewChanged();
   [self setNeedsDisplay:YES];
 }
