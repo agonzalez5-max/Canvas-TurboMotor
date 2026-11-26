@@ -36,6 +36,9 @@ class Document {
   void insertLayer(int index, std::unique_ptr<Layer> layer);
   std::unique_ptr<Layer> takeLayer(int index);
 
+  // Cambia el tamaño del lienzo sin tocar las capas (el llamador las recorta).
+  void resizeCanvas(int w, int h);
+
   bool moveLayer(int from, int to);
   std::unique_ptr<Layer> duplicateLayer(int index);
 

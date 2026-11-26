@@ -23,10 +23,14 @@ class UndoStack : public TileSink {
   void discardStroke();
 
   // Instantánea explícita de una región (operaciones globales, p. ej. limpiar).
-  void snapshot(TileCanvas& canvas, RectI region);
+  void snapshot(TileCanvas& canvas, RectI region, int sizeW = 0, int sizeH = 0);
 
-  bool undo(TileCanvas& canvas);
-  bool redo(TileCanvas& canvas);
+  // Paso de tamaño de lienzo. El llamador redimensiona sus capas y pasa los
+  // punteros a `undo`/`redo` para recibir el tamaño anterior o el nuevo.
+  void pushSize(int w, int h);
+
+  bool undo(TileCanvas& canvas, int* outW = nullptr, int* outH = nullptr);
+  bool redo(TileCanvas& canvas, int* outW = nullptr, int* outH = nullptr);
 
   size_t undoSize() const { return undo_.size(); }
   size_t redoSize() const { return redo_.size(); }
@@ -46,6 +50,8 @@ class UndoStack : public TileSink {
     bool fullRegion = false;
     std::vector<uint8_t> pixels;   // válido si fullRegion
     std::vector<TileSnap> tiles;
+    int sizeW = 0, sizeH = 0;   // paso de tamaño (sin píxeles)
+    bool hasSize() const { return sizeW > 0 && sizeH > 0; }
   };
 
   static void captureRegion(const TileCanvas& canvas, RectI region, Step& step);

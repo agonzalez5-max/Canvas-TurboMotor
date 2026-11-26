@@ -144,6 +144,14 @@
 @property(nonatomic) BOOL syncingCurves;
 @property(nonatomic, strong) NSStackView* layerList;
 @property(nonatomic, strong) NSTimer* autosaveTimer;
+@property(nonatomic, strong) NSPopUpButton* selectModePopup;
+@property(nonatomic, strong) NSSlider* wandToleranceSlider;
+@property(nonatomic, strong) NSPopUpButton* filterPopup;
+@property(nonatomic, strong) NSSlider* filterASlider;
+@property(nonatomic, strong) NSSlider* filterBSlider;
+@property(nonatomic, strong) NSTextField* filterALabel;
+@property(nonatomic, strong) NSTextField* filterBLabel;
+@property(nonatomic) int lastFilterKind;
 @end
 
 @implementation AppDelegate
@@ -185,6 +193,10 @@
     @[@"circle", @"Elipse (O)", @(CanvasToolEllipse)],
     @[@"eyedropper", @"Cuentagotas (I)", @(CanvasToolPicker)],
     @[@"hand.raised.fill", @"Mano (H)", @(CanvasToolHand)],
+    @[@"rectangle.dashed", @"Marco (M)", @(CanvasToolSelectRect)],
+    @[@"lasso", @"Lazo (Q)", @(CanvasToolLasso)],
+    @[@"wand.and.stars", @"Varita (W)", @(CanvasToolWand)],
+    @[@"arrow.up.and.down.and.arrow.left.and.right", @"Transformar (T)", @(CanvasToolTransform)],
   ];
   for (NSArray* item in tools) {
     NSButton* b = [self toolButton:item[0] tip:item[1] tag:[item[2] integerValue]];
@@ -306,6 +318,8 @@
                                                         }];
   // La demo parte de un documento limpio para que la captura sea reproducible.
   BOOL demo = std::getenv("CSP_DEMO") != nullptr;
+  self.lastFilterKind = -1;
+  [self syncFilterControls];
   if (!demo && [self.canvas restoreFromRecovery]) {
     self.status.stringValue = @"sesión anterior recuperada";
     [self reloadLayers];
@@ -314,6 +328,29 @@
 
   if (demo) {
     [self.canvas runVisualDemo];
+    if (std::getenv("CSP_DEMO_SELECT")) {
+      [self.canvas demoSelection];
+      if (const char* tf = std::getenv("CSP_DEMO_TRANSFORM")) {
+        [self.canvas demoTransform];
+        if (strcmp(tf, "commit") == 0) [self.canvas commitTransform];
+      }
+      if (std::getenv("CSP_DEMO_CROP")) [self.canvas cropToSelection];
+      if (std::getenv("CSP_DEMO_FILTER") == nullptr) {
+        // nada
+      } else if (strcmp(std::getenv("CSP_DEMO_FILTER"), "sepia") == 0) {
+        [self.canvas applyFilter:6 a:0 b:1 c:1];
+      } else if (strcmp(std::getenv("CSP_DEMO_FILTER"), "blur") == 0) {
+        [self.canvas applyFilter:0 a:8 b:0 c:1];
+      } else {
+        [self.canvas applyFilter:7 a:6 b:0 c:1];
+      }
+      if (std::getenv("CSP_DEMO_UNDO")) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC),
+                       dispatch_get_main_queue(), ^{
+                         [self.canvas undo];
+                       });
+      }
+    }
     [self reloadLayers];
   }
 
@@ -627,6 +664,113 @@
   [sep2.heightAnchor constraintEqualToConstant:1].active = YES;
   [sep2.widthAnchor constraintEqualToConstant:228].active = YES;
   [stack addArrangedSubview:sep2];
+  [stack addArrangedSubview:[self label:@"FILTROS" size:10 mono:YES]];
+  NSPopUpButton* filterPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 220, 22)
+                                                          pullsDown:NO];
+  [filterPopup addItemsWithTitles:@[ @"Desenfoque", @"Enfocar", @"Ruido", @"Umbral", @"Niveles",
+                                     @"Tono/saturación", @"Sepia", @"Pixelar" ]];
+  filterPopup.target = self;
+  filterPopup.action = @selector(filterKindChanged:);
+  [filterPopup.widthAnchor constraintEqualToConstant:220].active = YES;
+  self.filterPopup = filterPopup;
+  [stack addArrangedSubview:filterPopup];
+
+  NSStackView* faRow = [[NSStackView alloc] init];
+  faRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+  faRow.spacing = 6;
+  self.filterALabel = [self label:@"Radio" size:11 mono:NO];
+  [faRow addArrangedSubview:self.filterALabel];
+  NSSlider* fa = [NSSlider sliderWithValue:3 minValue:1 maxValue:40 target:self
+                                    action:@selector(filterAChanged:)];
+  fa.translatesAutoresizingMaskIntoConstraints = NO;
+  [fa.widthAnchor constraintEqualToConstant:100].active = YES;
+  [faRow addArrangedSubview:fa];
+  self.filterASlider = fa;
+  [stack addArrangedSubview:faRow];
+
+  NSStackView* fbRow = [[NSStackView alloc] init];
+  fbRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+  fbRow.spacing = 6;
+  self.filterBLabel = [self label:@"Intensidad" size:11 mono:NO];
+  [fbRow addArrangedSubview:self.filterBLabel];
+  NSSlider* fb = [NSSlider sliderWithValue:0.8 minValue:0 maxValue:2 target:self
+                                    action:@selector(filterBChanged:)];
+  fb.translatesAutoresizingMaskIntoConstraints = NO;
+  [fb.widthAnchor constraintEqualToConstant:100].active = YES;
+  [fbRow addArrangedSubview:fb];
+  self.filterBSlider = fb;
+  [stack addArrangedSubview:fbRow];
+  [stack addArrangedSubview:[self textButton:@"Aplicar filtro" action:@selector(applyFilterAction:)]];
+
+  NSBox* sepFilter = [NSBox new];
+  sepFilter.title = @"";
+  sepFilter.translatesAutoresizingMaskIntoConstraints = NO;
+  [sepFilter.heightAnchor constraintEqualToConstant:1].active = YES;
+  [sepFilter.widthAnchor constraintEqualToConstant:228].active = YES;
+  [stack addArrangedSubview:sepFilter];
+
+  [stack addArrangedSubview:[self label:@"SELECCIÓN" size:10 mono:YES]];
+  NSPopUpButton* modePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 220, 22)
+                                                       pullsDown:NO];
+  [modePopup addItemsWithTitles:@[ @"Reemplazar", @"Añadir", @"Restar", @"Intersección" ]];
+  modePopup.target = self;
+  modePopup.action = @selector(selectModeChanged:);
+  [modePopup.widthAnchor constraintEqualToConstant:220].active = YES;
+  self.selectModePopup = modePopup;
+  [stack addArrangedSubview:modePopup];
+
+  NSStackView* tolRow = [[NSStackView alloc] init];
+  tolRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+  tolRow.spacing = 6;
+  [tolRow addArrangedSubview:[self label:@"Tolerancia" size:11 mono:NO]];
+  NSSlider* tol = [NSSlider sliderWithValue:12 minValue:0 maxValue:100 target:self
+                                     action:@selector(wandToleranceChanged:)];
+  tol.continuous = YES;
+  tol.translatesAutoresizingMaskIntoConstraints = NO;
+  [tol.widthAnchor constraintEqualToConstant:100].active = YES;
+  [tolRow addArrangedSubview:tol];
+  self.wandToleranceSlider = tol;
+  [stack addArrangedSubview:tolRow];
+
+  NSStackView* selRow1 = [[NSStackView alloc] init];
+  selRow1.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+  selRow1.spacing = 4;
+  [selRow1 addArrangedSubview:[self textButton:@"Todo" action:@selector(selectAllAction:)]];
+  [selRow1 addArrangedSubview:[self textButton:@"Nada" action:@selector(deselectAction:)]];
+  [selRow1 addArrangedSubview:[self textButton:@"Invertir" action:@selector(invertSelectionAction:)]];
+  [stack addArrangedSubview:selRow1];
+  NSStackView* selRow2 = [[NSStackView alloc] init];
+  selRow2.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+  selRow2.spacing = 4;
+  [selRow2 addArrangedSubview:[self textButton:@"Contraer" action:@selector(contractSelectionAction:)]];
+  [selRow2 addArrangedSubview:[self textButton:@"Recortar" action:@selector(cropSelectionAction:)]];
+  [stack addArrangedSubview:selRow2];
+
+  NSStackView* selRow3 = [[NSStackView alloc] init];
+  selRow3.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+  selRow3.spacing = 4;
+  [selRow3 addArrangedSubview:[self textButton:@"Transformar" action:@selector(transformAction:)]];
+  [selRow3 addArrangedSubview:[self textButton:@"⇄" action:@selector(flipHAction:)]];
+  [selRow3 addArrangedSubview:[self textButton:@"⇅" action:@selector(flipVAction:)]];
+  [selRow3 addArrangedSubview:[self textButton:@"⟲" action:@selector(rotateLeftAction:)]];
+  [selRow3 addArrangedSubview:[self textButton:@"⟳" action:@selector(rotateRightAction:)]];
+  [stack addArrangedSubview:selRow3];
+  NSStackView* selRow4 = [[NSStackView alloc] init];
+  selRow4.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+  selRow4.spacing = 4;
+  [selRow4 addArrangedSubview:[self textButton:@"½" action:@selector(scaleHalfAction:)]];
+  [selRow4 addArrangedSubview:[self textButton:@"2×" action:@selector(scaleDoubleAction:)]];
+  [selRow4 addArrangedSubview:[self textButton:@"Aplicar" action:@selector(commitTransformAction:)]];
+  [selRow4 addArrangedSubview:[self textButton:@"Cancelar" action:@selector(cancelTransformAction:)]];
+  [stack addArrangedSubview:selRow4];
+
+  NSBox* sepSel = [NSBox new];
+  sepSel.title = @"";
+  sepSel.translatesAutoresizingMaskIntoConstraints = NO;
+  [sepSel.heightAnchor constraintEqualToConstant:1].active = YES;
+  [sepSel.widthAnchor constraintEqualToConstant:228].active = YES;
+  [stack addArrangedSubview:sepSel];
+
   [stack addArrangedSubview:[self label:@"CAPAS" size:10 mono:YES]];
   [stack addArrangedSubview:[self buildLayerPanel]];
 
@@ -915,6 +1059,98 @@
 
 - (void)toolSelected:(NSButton*)sender { self.canvas.tool = (CanvasTool)sender.tag; }
 
+- (void)filterKindChanged:(NSPopUpButton*)sender {
+  [self syncFilterControls];
+}
+
+- (void)filterAChanged:(NSSlider*)sender { (void)sender; }
+- (void)filterBChanged:(NSSlider*)sender { (void)sender; }
+
+- (void)syncFilterControls {
+  int kind = (int)self.filterPopup.indexOfSelectedItem;
+  if (kind == self.lastFilterKind) return;
+  self.lastFilterKind = kind;
+  struct Range { float av, alo, ahi, bv, blo, bhi; const char* at; const char* bt; };
+  static const Range ranges[] = {
+      {3, 1, 40, 0.8f, 0, 2, "Radio", "Intensidad"},
+      {2, 1, 6, 0.8f, 0, 2, "Radio", "Intensidad"},
+      {20, 0, 80, 0, 0, 1, "Cantidad", ""},
+      {128, 1, 254, 0, 0, 1, "Nivel", ""},
+      {0, 0, 128, 255, 129, 255, "Negro", "Blanco"},
+      {0, -180, 180, 0, -1, 1, "Tono", "Saturación"},
+      {0, 0, 1, 1, 0, 1, "", "Mezcla"},
+      {8, 1, 64, 0, 0, 1, "Bloque", ""},
+  };
+  const Range& r = ranges[std::min(7, std::max(0, kind))];
+  self.filterASlider.minValue = r.alo;
+  self.filterASlider.maxValue = r.ahi;
+  self.filterASlider.doubleValue = r.av;
+  self.filterASlider.enabled = r.at[0] != '\0';
+  self.filterALabel.stringValue = r.at[0] ? [NSString stringWithUTF8String:r.at] : @"";
+  self.filterBSlider.minValue = r.blo;
+  self.filterBSlider.maxValue = r.bhi;
+  self.filterBSlider.doubleValue = r.bv;
+  self.filterBSlider.enabled = r.bt[0] != '\0';
+  self.filterBLabel.stringValue = r.bt[0] ? [NSString stringWithUTF8String:r.bt] : @"";
+}
+
+- (void)applyFilterAction:(id)sender {
+  int kind = (int)self.filterPopup.indexOfSelectedItem;
+  double a = self.filterASlider.doubleValue;
+  double b = self.filterBSlider.doubleValue;
+  double c = 1.0;
+  if (kind == 4) {           // niveles: gamma fija al medio
+    double black = a, white = std::max(b, black + 1);
+    a = black;
+    b = white;
+  }
+  if (kind == 5) c = 1.0;    // tono/saturación: luminosidad sin tocar
+  [self.canvas applyFilter:kind a:a b:b c:c];
+  self.status.stringValue = [NSString stringWithFormat:@"filtro: %@", self.filterPopup.titleOfSelectedItem];
+}
+
+- (void)selectModeChanged:(NSPopUpButton*)sender {
+  self.canvas.selectMode = (int)sender.selectedTag;
+  [self syncSelectionControls];
+}
+
+- (void)wandToleranceChanged:(NSSlider*)sender {
+  self.canvas.wandTolerance = sender.doubleValue / 100.0;
+}
+
+- (void)selectAllAction:(id)sender { [self.canvas selectAll]; }
+- (void)deselectAction:(id)sender { [self.canvas deselect]; }
+- (void)invertSelectionAction:(id)sender { [self.canvas invertSelection]; }
+- (void)contractSelectionAction:(id)sender { [self.canvas contractSelection]; }
+
+- (void)transformAction:(id)sender {
+  if (!self.canvas.hasSelection) {
+    self.status.stringValue = @"Selecciona algo para transformar";
+    return;
+  }
+  self.canvas.tool = CanvasToolTransform;
+  [self.canvas beginTransform];
+}
+
+- (void)commitTransformAction:(id)sender { [self.canvas commitTransform]; }
+- (void)cancelTransformAction:(id)sender { [self.canvas cancelTransform]; }
+
+- (void)flipHAction:(id)sender { [self.canvas flipSelectionHorizontal]; }
+- (void)flipVAction:(id)sender { [self.canvas flipSelectionVertical]; }
+- (void)rotateLeftAction:(id)sender { [self.canvas rotateSelection:-90]; }
+- (void)rotateRightAction:(id)sender { [self.canvas rotateSelection:90]; }
+- (void)scaleHalfAction:(id)sender { [self.canvas scaleSelection:0.5]; }
+- (void)scaleDoubleAction:(id)sender { [self.canvas scaleSelection:2.0]; }
+
+- (void)cropSelectionAction:(id)sender {
+  if (!self.canvas.hasSelection) {
+    self.status.stringValue = @"No hay selección que recortar";
+    return;
+  }
+  [self.canvas cropToSelection];
+  self.status.stringValue = @"Recortado a la selección";
+}
+
 - (void)syncToolButtons {
   for (NSButton* b in self.toolButtons) {
     BOOL on = b.tag == self.canvas.tool;
@@ -923,7 +1159,15 @@
   }
 }
 
+- (void)syncSelectionControls {
+  [self.selectModePopup selectItemWithTag:self.canvas.selectMode];
+  self.wandToleranceSlider.doubleValue = self.canvas.wandTolerance * 100.0;
+  BOOL wand = self.canvas.tool == CanvasToolWand;
+  self.wandToleranceSlider.enabled = wand;
+}
+
 - (void)syncControls {
+  [self syncSelectionControls];
   self.zoomLabel.stringValue = [NSString stringWithFormat:@"%.0f %%", self.canvas.zoom * 100.0];
   NSDictionary* map = @{
     @0 : @(self.canvas.brushRadius), @1 : @(self.canvas.brushHardness),

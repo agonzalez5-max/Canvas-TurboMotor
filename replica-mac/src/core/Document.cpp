@@ -65,6 +65,12 @@ std::unique_ptr<Layer> Document::takeLayer(int index) {
   return layer;
 }
 
+void Document::resizeCanvas(int w, int h) {
+  w_ = std::max(1, w);
+  h_ = std::max(1, h);
+  ++structure_;
+}
+
 bool Document::moveLayer(int from, int to) {
   ++structure_;
   int count = static_cast<int>(layers_.size());

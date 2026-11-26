@@ -45,6 +45,11 @@ class TileCanvas {
 
   // Recorta o amplía; conserva el contenido desde (0,0).
   void resize(int w, int h);
+  // Desplaza el contenido sin cambiar el tamaño (recorte por origen).
+  void shiftOrigin(int dx, int dy);
+
+  // Vuelca un búfer RGBA de w*h*4 píxeles (filas de w).
+  void loadRGBA(const uint8_t* src);
 
   // Copia el lienzo sobre un fondo opaco (RGBA recto) para exportar.
   void compositeInto(uint8_t* dst, Color background) const;

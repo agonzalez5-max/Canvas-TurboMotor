@@ -224,6 +224,27 @@ size_t TileCanvas::floodFill(int x, int y, Color color, float tolerance, Blend b
   return changed;
 }
 
+void TileCanvas::shiftOrigin(int dx, int dy) {
+  if (!dx && !dy) return;
+  TileCanvas next(w_, h_);
+  for (const auto& [key, tile] : tiles_) {
+    int nx = key.first * kTile + dx;
+    int ny = key.second * kTile + dy;
+    // Baldosas que caen total o parcialmente dentro del lienzo.
+    int x0 = std::max(0, nx), y0 = std::max(0, ny);
+    int x1 = std::min(w_, nx + kTile), y1 = std::min(h_, ny + kTile);
+    if (x0 >= x1 || y0 >= y1) continue;
+    for (int row = y0; row < y1; ++row) {
+      const uint8_t* src = tilePixel(tile->data(), x0 - nx, row - ny);
+      uint8_t* dst = next.pixelPtr(x0, row);
+      std::memcpy(dst, src, static_cast<size_t>(x1 - x0) * 4);
+    }
+  }
+  tiles_ = std::move(next.tiles_);
+  ++revision_;
+  dirty_ = bounds();
+}
+
 void TileCanvas::resize(int w, int h) {
   w = std::max(1, w);
   h = std::max(1, h);
@@ -248,6 +269,22 @@ void TileCanvas::resize(int w, int h) {
   w_ = w;
   h_ = h;
   markDirty(bounds());
+}
+
+void TileCanvas::loadRGBA(const uint8_t* src) {
+  if (!src) return;
+  for (int y = 0; y < h_; y += kTile) {
+    for (int x = 0; x < w_; x += kTile) {
+      uint8_t* tile = tilePixels(x / kTile, y / kTile, true);
+      int cols = std::min(kTile, w_ - x), rows = std::min(kTile, h_ - y);
+      for (int row = 0; row < rows; ++row)
+        std::memcpy(tilePixel(tile, 0, row),
+                    src + (static_cast<size_t>(y + row) * w_ + x) * 4,
+                    static_cast<size_t>(cols) * 4);
+    }
+  }
+  ++revision_;
+  dirty_ = bounds();
 }
 
 void TileCanvas::clear() {

@@ -1,5 +1,7 @@
 #import <Cocoa/Cocoa.h>
 
+#include <vector>
+
 class TileCanvas;
 
 typedef NS_ENUM(NSInteger, CanvasTool) {
@@ -12,6 +14,10 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
   CanvasToolEllipse,
   CanvasToolPicker,
   CanvasToolHand,
+  CanvasToolSelectRect,
+  CanvasToolLasso,
+  CanvasToolWand,
+  CanvasToolTransform,
 };
 
 // Vista de lienzo. Sólo se incluye desde Objective-C++ (.mm).
@@ -28,6 +34,7 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 @property(nonatomic, copy) void (^onBrushChanged)(void);
 @property(nonatomic, copy) void (^onViewChanged)(void);
 @property(nonatomic, copy) void (^onColorPicked)(NSColor* color);
+@property(nonatomic, copy) void (^onSelectionChanged)(void);
 
 // Pincel activo.
 @property(nonatomic, readonly) CGFloat brushRadius;
@@ -116,6 +123,31 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 - (void)resizeCanvasToWidth:(int)width height:(int)height;
 
 - (void)forceCpu:(BOOL)value;
+
+// Selección. `selectMode` usa los valores de SelectMode (0 reemplazar … 3 intersección).
+@property(nonatomic, assign) int selectMode;
+@property(nonatomic, assign) CGFloat wandTolerance;
+@property(nonatomic, readonly) BOOL hasSelection;
+- (void)selectAll;
+- (void)deselect;
+- (void)invertSelection;
+- (void)contractSelection;
+- (void)cropToSelection;
+- (void)demoSelection;
+
+// Filtros: se aplican a la selección o a toda la capa activa, con undo.
+- (void)applyFilter:(int)kind a:(CGFloat)a b:(CGFloat)b c:(CGFloat)c;
+
+// Transformación de la selección: arrastrar mueve; los botones voltean, rotan y escalan.
+@property(nonatomic, readonly) BOOL transforming;
+- (void)beginTransform;
+- (void)commitTransform;
+- (void)cancelTransform;
+- (void)flipSelectionHorizontal;
+- (void)flipSelectionVertical;
+- (void)rotateSelection:(int)degrees;
+- (void)scaleSelection:(CGFloat)factor;
+- (void)demoTransform;
 - (void)renderThumbnailInto:(void*)rgba maxWidth:(int)maxW maxHeight:(int)maxH
                    outWidth:(int*)outW outHeight:(int*)outH;
 - (void)getVisibleCanvasRect:(void*)rect;

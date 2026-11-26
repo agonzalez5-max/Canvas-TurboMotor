@@ -12,7 +12,10 @@
 #include "core/CanvasRenderer.h"
 #include "core/Document.h"
 #include "core/BrushPresets.h"
+#include "core/Filters.h"
+#include "core/Selection.h"
 #include "core/TextureAtlas.h"
+#include "core/Transform.h"
 #import "MetalCompositor.h"
 #include "core/DocumentHistory.h"
 #include "core/DocumentIO.h"
@@ -56,6 +59,22 @@ static NSColor* colorFromColor(Color c) {
   std::unique_ptr<SampleQueue> _queue;
   std::unique_ptr<StrokeEngine> _engine;
   std::unique_ptr<BrushPresetStore> _presetStore;
+  std::unique_ptr<Selection> _selection;
+  std::vector<PointI> _lassoPoints;
+  BOOL _selecting;
+  NSPoint _selectStart;
+  NSPoint _selectCurrent;
+  int _selectMode;
+  CGFloat _wandTolerance;
+  int _antPhase;
+  BOOL _transforming;
+  std::unique_ptr<TileCanvas> _floatSrc;
+  RectI _floatRect;
+  RectI _transformCover;
+  NSPoint _transformDragStart;
+  int _transformDX, _transformDY;
+  std::vector<uint8_t> _coverPixels;
+  NSTimer* _antTimer;
   Brush _toolBrushes[3];
   CGFloat _fillTolerance;
   Brush* _brush;
@@ -112,6 +131,9 @@ static NSColor* colorFromColor(Color c) {
 
     _forceCpu = getenv("CSP_CPU") != nullptr;
     _metal = [MetalCompositor shared];
+    _selection = std::make_unique<Selection>();
+    _selection->resize(_doc->bounds());
+    _wandTolerance = 0.12;
     _presetStore = std::make_unique<BrushPresetStore>();
     _presetStore->load(nullptr);
     NSString* savedPaper = [NSUserDefaults.standardUserDefaults stringForKey:@"paperTexture"];
@@ -141,6 +163,7 @@ static NSColor* colorFromColor(Color c) {
 
 - (void)dealloc {
   [_timer invalidate];
+  [_antTimer invalidate];
   if (_cacheImage) CGImageRelease(_cacheImage);
   if (_bgImage) CGImageRelease(_bgImage);
   if (_fgImage) CGImageRelease(_fgImage);
@@ -217,6 +240,7 @@ static NSColor* colorFromColor(Color c) {
     if (layer.hasMask()) layer.mask()->resize(width, height);
   }
   _doc->bumpRevision();
+  _selection->resize(_doc->bounds());
   _dirty = YES;
   _cam = NSMakePoint(width / 2.0, height / 2.0);
 }
@@ -547,6 +571,7 @@ static NSColor* colorFromColor(Color c) {
 
 - (void)setTool:(CanvasTool)tool {
   if (tool == _tool) return;
+  if (_transforming) [self commitTransform];
   _tool = tool;
   switch (tool) {
     case CanvasToolBrush:
@@ -559,7 +584,12 @@ static NSColor* colorFromColor(Color c) {
       break;
     case CanvasToolPencil: _brush = &_toolBrushes[1]; break;
     case CanvasToolEraser: _brush = &_toolBrushes[2]; break;
-    case CanvasToolHand: break;
+    case CanvasToolHand:
+    case CanvasToolSelectRect:
+    case CanvasToolLasso:
+    case CanvasToolWand:
+    case CanvasToolTransform:
+      break;
   }
   if (self.onToolChanged) self.onToolChanged();
   if (self.onBrushChanged) self.onBrushChanged();
@@ -579,6 +609,10 @@ static NSColor* colorFromColor(Color c) {
     case CanvasToolEllipse: return @"Elipse";
     case CanvasToolPicker: return @"Cuentagotas";
     case CanvasToolHand: return @"Mano";
+    case CanvasToolSelectRect: return @"Marco";
+    case CanvasToolLasso: return @"Lazo";
+    case CanvasToolWand: return @"Varita";
+    case CanvasToolTransform: return @"Transformar";
   }
   return @"";
 }
@@ -718,7 +752,13 @@ static NSColor* colorFromColor(Color c) {
   if (kind == 'p') {
     Layer* layer = _pixelLayers.back();
     _pixelLayers.pop_back();
-    if (layer) _undo->undo(layer->pixels());
+    if (layer) {
+      int w = 0, h = 0;
+      if (getenv("CSP_TRACE")) fprintf(stderr, "undo kind=p layer=%p\n", (void*)layer);
+      _undo->undo(layer->pixels(), &w, &h);
+      if (w > 0) [self resizeAllLayersToWidth:w height:h];
+      if (getenv("CSP_TRACE")) fprintf(stderr, "undo done %dx%d\n", w, h);
+    }
   } else {
     _layerHistory->undo(*_doc);
   }
@@ -737,7 +777,11 @@ static NSColor* colorFromColor(Color c) {
   if (kind == 'p') {
     Layer* layer = _redoPixelLayers.back();
     _redoPixelLayers.pop_back();
-    if (layer) _undo->redo(layer->pixels());
+    if (layer) {
+      int w = 0, h = 0;
+      _undo->redo(layer->pixels(), &w, &h);
+      if (w > 0) [self resizeAllLayersToWidth:w height:h];
+    }
   } else {
     _layerHistory->redo(*_doc);
   }
@@ -752,10 +796,315 @@ static NSColor* colorFromColor(Color c) {
 - (void)clearCanvas {
   if (_engine->active()) return;
   _undo->beginStroke(*[self layerCanvas]);
-  [self layerCanvas]->clear();
+  if (_selection && _selection->active()) {
+    RectI r = _selection->bounds().intersected(_doc->bounds());
+    _undo->snapshot(*[self layerCanvas], r);
+    const TileCanvas& mask = _selection->mask();
+    for (int y = r.y; y < r.bottom(); ++y)
+      for (int x = r.x; x < r.right(); ++x) {
+        uint8_t a = mask.get(x, y).a;
+        if (a == 0) continue;
+        TileCanvas& c = *[self layerCanvas];
+        Color px = c.get(x, y);
+        if (a == 255)
+          px = Color{0, 0, 0, 0};
+        else if (px.a)
+          px.a = (uint8_t)(px.a * (255 - a) / 255);
+        c.set(x, y, px);
+      }
+  } else {
+    [self layerCanvas]->clear();
+  }
   if (_undo->endStroke()) [self pushHistory:'p' layer:_doc->active()];
   [self setNeedsDisplay:YES];
   [self notify];
+}
+
+#pragma mark - Selección
+
+- (void)demoSelection {
+  RectI r = RectI{_doc->width() / 6, _doc->height() / 6, _doc->width() / 3,
+                  _doc->height() / 3};
+  _selection->setRect(r, SelectMode::Replace);
+  [self selectionChanged];
+
+  // Trazo horizontal que cruza la selección: sólo debe quedar dentro.
+  Brush b = _toolBrushes[0];
+  b.radius = 18.0f;
+  b.color = Color{220, 40, 40, 255};
+  b.opacity = 1.0f;
+  _undo->beginStroke(*[self layerCanvas]);
+  _engine->begin(*[self layerCanvas], b, 99, [self clipMask]);
+  traceShape(*_engine, ShapeKind::Line, 20.0f, _doc->height() / 2.0f,
+             _doc->width() - 20.0f, _doc->height() / 2.0f, 1.0f);
+  _engine->end(*[self layerCanvas]);
+  if (_undo->endStroke()) [self pushHistory:'p' layer:_doc->active()];
+  [self setNeedsDisplay:YES];
+}
+
+- (const TileCanvas*)clipMask {
+  return _selection && _selection->active() ? &_selection->mask() : nullptr;
+}
+
+- (int)selectMode { return _selectMode; }
+- (void)setSelectMode:(int)mode { _selectMode = std::min(3, std::max(0, mode)); }
+- (BOOL)hasSelection { return _selection && _selection->active(); }
+- (CGFloat)wandTolerance { return _wandTolerance; }
+- (void)setWandTolerance:(CGFloat)value { _wandTolerance = std::min(1.0, std::max(0.0, value)); }
+
+- (void)selectionChanged {
+  _selecting = NO;
+  if (!_antTimer) {
+    __weak CanvasView* weak = self;
+    _antTimer = [NSTimer scheduledTimerWithTimeInterval:0.12
+                                                repeats:YES
+                                                  block:^(NSTimer* t) {
+                                                    [weak antTick:t];
+                                                  }];
+  }
+  [self setNeedsDisplay:YES];
+  [self notify];
+  if (self.onSelectionChanged) self.onSelectionChanged();
+}
+
+- (void)selectAll {
+  _selection->selectAll(_doc->bounds());
+  [self selectionChanged];
+}
+
+- (void)deselect {
+  _selection->clear();
+  [self selectionChanged];
+}
+
+- (void)invertSelection {
+  _selection->invert(_doc->bounds());
+  [self selectionChanged];
+}
+
+- (void)contractSelection {
+  _selection->contract();
+  [self selectionChanged];
+}
+
+- (void)cropToSelection {
+  if (!_selection->active() || _engine->active()) return;
+  RectI r = _selection->bounds().intersected(_doc->bounds());
+  if (r.empty()) return;
+  _undo->snapshot(*[self layerCanvas], _doc->bounds(), _doc->width(), _doc->height());
+  for (size_t i = 0; i < _doc->layerCount(); ++i) {
+    Layer& layer = _doc->layer((int)i);
+    layer.pixels().resize(r.w, r.h);
+    layer.pixels().shiftOrigin(-r.x, -r.y);
+    if (layer.hasMask()) {
+      layer.mask()->resize(r.w, r.h);
+      layer.mask()->shiftOrigin(-r.x, -r.y);
+    }
+  }
+  _doc->resizeCanvas(r.w, r.h);
+  _selection->resize(_doc->bounds());
+  _selection->clear();
+  _cacheRevision = 0;
+  _dirty = YES;
+  [self fitToWindow];
+  [self selectionChanged];
+}
+
+- (void)applyFilter:(int)kind a:(CGFloat)a b:(CGFloat)b c:(CGFloat)c {
+  if (_engine->active()) return;
+  Layer* layer = _doc->active();
+  if (!layer || layer->kind() != LayerKind::Raster) return;
+  RectI r = (_selection && _selection->active()) ? _selection->bounds() : _doc->bounds();
+  r = r.intersected(_doc->bounds());
+  if (r.empty()) return;
+  _undo->snapshot(layer->pixels(), r);
+  FilterParams p;
+  p.a = (float)a;
+  p.b = (float)b;
+  p.c = (float)c;
+  p.seed = (uint32_t)Stats::nowNs();
+  applyFilter(layer->pixels(), r, static_cast<FilterKind>(kind), p, [self clipMask]);
+  _cacheRevision = 0;
+  [self pushHistory:'p' layer:layer];
+  [self setNeedsDisplay:YES];
+  [self notify];
+}
+
+#pragma mark - Transformación de la selección
+
+- (BOOL)transforming { return _transforming; }
+
+- (void)clearFloatAt:(RectI)placed {
+  RectI area = placed.intersected(_doc->bounds());
+  for (int y = area.y; y < area.bottom(); ++y)
+    for (int x = area.x; x < area.right(); ++x)
+      if (_floatSrc->get(x - placed.x, y - placed.y).a) [self layerCanvas]->set(x, y, Color{0, 0, 0, 0});
+}
+
+- (void)blitFloatAt:(RectI)placed {
+  RectI area = placed.intersected(_doc->bounds());
+  for (int y = area.y; y < area.bottom(); ++y)
+    for (int x = area.x; x < area.right(); ++x) {
+      Color c = _floatSrc->get(x - placed.x, y - placed.y);
+      if (c.a) [self layerCanvas]->set(x, y, c);
+    }
+}
+
+- (RectI)placedRect { return RectI{_floatRect.x + _transformDX, _floatRect.y + _transformDY,
+                                   _floatRect.w, _floatRect.h}; }
+
+- (void)refreshFloat {
+  [self clearFloatAt:[self placedRect]];
+  [self blitFloatAt:[self placedRect]];
+  _cacheRevision = 0;
+  [self setNeedsDisplay:YES];
+}
+
+- (void)beginTransform {
+  if (_engine->active() || _transforming || !_selection->active()) return;
+  Layer* layer = _doc->active();
+  if (!layer) return;
+  _floatRect = _selection->bounds().intersected(_doc->bounds());
+  if (_floatRect.empty()) return;
+
+  // Margen para poder mover sin tocar el borde del documento.
+  _transformCover = RectI{_floatRect.x - _floatRect.w, _floatRect.y - _floatRect.h,
+                          _floatRect.w * 3, _floatRect.h * 3}
+                        .intersected(_doc->bounds());
+  [self recaptureCover];
+
+  _undo->beginStroke(layer->pixels());
+
+  _floatSrc = std::make_unique<TileCanvas>(_floatRect.w, _floatRect.h);
+  for (int y = 0; y < _floatRect.h; ++y)
+    for (int x = 0; x < _floatRect.w; ++x) {
+      Color c = layer->pixels().get(_floatRect.x + x, _floatRect.y + y);
+      if (c.a) {
+        _floatSrc->set(x, y, c);
+        layer->pixels().set(_floatRect.x + x, _floatRect.y + y, Color{0, 0, 0, 0});
+      }
+    }
+
+  _transforming = YES;
+  _transformDX = _transformDY = 0;
+  _transformDragStart = NSMakePoint(-1, -1);
+  [self setNeedsDisplay:YES];
+}
+
+- (void)recaptureCover {
+  Layer* layer = _doc->active();
+  if (!layer) return;
+  _coverPixels.clear();
+  _coverPixels.reserve(static_cast<size_t>(_transformCover.w) * _transformCover.h * 4);
+  for (int y = _transformCover.y; y < _transformCover.bottom(); ++y)
+    for (int x = _transformCover.x; x < _transformCover.right(); ++x) {
+      Color c = layer->pixels().get(x, y);
+      _coverPixels.push_back(c.r);
+      _coverPixels.push_back(c.g);
+      _coverPixels.push_back(c.b);
+      _coverPixels.push_back(c.a);
+    }
+}
+
+- (void)restoreCover {
+  if (_coverPixels.size() <
+      static_cast<size_t>(_transformCover.w) * _transformCover.h * 4)
+    return;
+  if (_coverPixels.empty()) return;
+  Layer* layer = _doc->active();
+  size_t i = 0;
+  for (int y = _transformCover.y; y < _transformCover.bottom(); ++y)
+    for (int x = _transformCover.x; x < _transformCover.right(); ++x) {
+      layer->pixels().set(x, y,
+                          Color{_coverPixels[i], _coverPixels[i + 1], _coverPixels[i + 2],
+                                _coverPixels[i + 3]});
+      i += 4;
+    }
+}
+
+- (void)commitTransform {
+  if (!_transforming) return;
+  _transforming = NO;
+  Layer* layer = _doc->active();
+  if (_undo->endStroke()) [self pushHistory:'p' layer:layer];
+  RectI placed = [self placedRect];
+  _selection->setRect(placed, SelectMode::Replace);
+  _floatSrc.reset();
+  _coverPixels.clear();
+  _cacheRevision = 0;
+  [self selectionChanged];
+}
+
+- (void)cancelTransform {
+  if (!_transforming) return;
+  _transforming = NO;
+  [self restoreCover];
+  _undo->discardStroke();
+  _floatSrc.reset();
+  _coverPixels.clear();
+  _cacheRevision = 0;
+  [self setNeedsDisplay:YES];
+}
+
+- (void)applyFloatKind:(TransformKind)kind a:(float)a b:(float)b {
+  if (!_transforming || !_floatSrc) return;
+  RectI before = [self placedRect];
+  [self clearFloatAt:before];
+  RectI inner = _floatSrc->bounds();
+  RectI dst = transformBounds(inner, kind, a, b);
+
+  // Lienzo flotante nuevo con hueco para el destino si se sale por la izquierda/arriba.
+  int offx = dst.x < 0 ? -dst.x : 0;
+  int offy = dst.y < 0 ? -dst.y : 0;
+  TileCanvas grown(dst.w + offx, dst.h + offy);
+  for (int y = 0; y < inner.h; ++y)
+    for (int x = 0; x < inner.w; ++x) {
+      Color c = _floatSrc->get(x, y);
+      if (c.a) grown.set(x + offx, y + offy, c);
+    }
+  RectI got = transformRegion(grown, RectI{offx, offy, inner.w, inner.h}, kind, a, b);
+  _floatSrc = std::make_unique<TileCanvas>(std::move(grown));
+  _floatRect = RectI{before.x + (got.x - offx - inner.x), before.y + (got.y - offy - inner.y),
+                     got.w, got.h};
+  _transformDX = _transformDY = 0;
+
+  // La cobertura de restauración debe incluir el nuevo destino.
+  RectI want = _transformCover.united(_floatRect);
+  if (want.w != _transformCover.w || want.h != _transformCover.h) {
+    _transformCover = want;
+    [self recaptureCover];
+  }
+  [self refreshFloat];
+}
+
+- (void)demoTransform {
+  [self beginTransform];
+  if (!_transforming) return;
+  [self clearFloatAt:[self placedRect]];
+  _transformDX = 70;
+  _transformDY = -40;
+  [self blitFloatAt:[self placedRect]];
+  [self setNeedsDisplay:YES];
+}
+
+- (void)flipSelectionHorizontal {
+  if (!_transforming) [self beginTransform];
+  [self applyFloatKind:TransformKind::FlipH a:0 b:0];
+}
+
+- (void)flipSelectionVertical {
+  if (!_transforming) [self beginTransform];
+  [self applyFloatKind:TransformKind::FlipV a:0 b:0];
+}
+
+- (void)rotateSelection:(int)degrees {
+  if (!_transforming) [self beginTransform];
+  [self applyFloatKind:TransformKind::Rotate a:(float)degrees b:0];
+}
+
+- (void)scaleSelection:(CGFloat)factor {
+  if (!_transforming) [self beginTransform];
+  [self applyFloatKind:TransformKind::Scale a:(float)factor b:(float)factor];
 }
 
 - (void)fitToWindow {
@@ -815,9 +1164,24 @@ static NSColor* colorFromColor(Color c) {
   [self fitToWindow];
 }
 
+- (void)resizeAllLayersToWidth:(int)width height:(int)height {
+  if (getenv("CSP_TRACE")) fprintf(stderr, "resizeAll %d %d\n", width, height);
+  for (size_t i = 0; i < _doc->layerCount(); ++i) {
+    Layer& layer = _doc->layer((int)i);
+    layer.pixels().resize(width, height);
+    if (layer.hasMask()) layer.mask()->resize(width, height);
+  }
+  _doc->resizeCanvas(width, height);
+  _selection->resize(_doc->bounds());
+  _cacheRevision = 0;
+  [self fitToWindow];
+  [self selectionChanged];
+}
+
 - (void)resizeCanvasToWidth:(int)width height:(int)height {
   if (_engine->active()) return;
-  _undo->snapshot(*[self layerCanvas], _doc->bounds());
+  _undo->snapshot(*[self layerCanvas], _doc->bounds(), _doc->width(), _doc->height());
+  [self pushHistory:'p' layer:_doc->active()];
   [self resizeDocumentToWidth:std::max(16, width) height:std::max(16, height)];
   _cacheRevision = 0;
   [self fitToWindow];
@@ -1270,6 +1634,7 @@ static NSColor* colorFromColor(Color c) {
     CGContextRestoreGState(ctx);
   }
 
+  [self drawSelectionInContext:ctx];
   [self drawBorderInContext:ctx];
   [self drawCursorInContext:ctx];
   [self drawHud];
@@ -1277,6 +1642,90 @@ static NSColor* colorFromColor(Color c) {
   double ms = ([NSDate timeIntervalSinceReferenceDate] - start) * 1000.0;
   _stats.frame(ms);
   CGContextRestoreGState(ctx);
+}
+
+- (void)drawSelectionInContext:(CGContextRef)ctx {
+  if (_transforming) {
+    RectI placed = [self placedRect];
+    NSPoint a = [self viewFromCanvas:NSMakePoint(placed.x, placed.y)];
+    NSPoint b = [self viewFromCanvas:NSMakePoint(placed.right(), placed.bottom())];
+    CGRect box = CGRectMake(std::min(a.x, b.x), std::min(a.y, b.y), std::fabs(b.x - a.x),
+                            std::fabs(b.y - a.y));
+    CGContextSaveGState(ctx);
+    CGColorRef white = CGColorCreateGenericGray(1.0, 0.9);
+    CGColorRef black = CGColorCreateGenericGray(0.0, 0.7);
+    CGContextSetLineWidth(ctx, 1.0);
+    CGContextSetStrokeColorWithColor(ctx, black);
+    CGContextStrokeRect(ctx, box);
+    CGContextSetStrokeColorWithColor(ctx, white);
+    CGContextStrokeRect(ctx, CGRectInset(box, 1, 1));
+    CGColorRelease(white);
+    CGColorRelease(black);
+    CGContextRestoreGState(ctx);
+    return;
+  }
+  if (_selecting) {
+    // Previsualización mientras se arrastra.
+    CGContextSaveGState(ctx);
+    CGColorRef white = CGColorCreateGenericGray(1.0, 0.9);
+    CGColorRef black = CGColorCreateGenericGray(0.0, 0.7);
+    CGContextSetLineWidth(ctx, 1.0);
+    if (_tool == CanvasToolLasso && _lassoPoints.size() >= 2) {
+      CGMutablePathRef path = CGPathCreateMutable();
+      NSPoint first = [self viewFromCanvas:NSMakePoint(_lassoPoints[0].x, _lassoPoints[0].y)];
+      CGPathMoveToPoint(path, nullptr, first.x, first.y);
+      for (const PointI& p : _lassoPoints) {
+        NSPoint v = [self viewFromCanvas:NSMakePoint(p.x, p.y)];
+        CGPathAddLineToPoint(path, nullptr, v.x, v.y);
+      }
+      CGPathCloseSubpath(path);
+      CGContextSetStrokeColorWithColor(ctx, black);
+      CGContextAddPath(ctx, path);
+      CGContextStrokePath(ctx);
+      CGContextSetStrokeColorWithColor(ctx, white);
+      CGContextSetLineDash(ctx, 4.0, (CGFloat[]){4.0, 4.0}, 2);
+      CGContextAddPath(ctx, path);
+      CGContextStrokePath(ctx);
+      CGPathRelease(path);
+    } else {
+      NSPoint a = [self viewFromCanvas:_selectStart];
+      NSPoint b = [self viewFromCanvas:_selectCurrent];
+      CGRect r = CGRectMake(std::min(a.x, b.x), std::min(a.y, b.y), std::fabs(b.x - a.x),
+                            std::fabs(b.y - a.y));
+      CGContextSetStrokeColorWithColor(ctx, white);
+      CGContextStrokeRect(ctx, r);
+      CGContextSetStrokeColorWithColor(ctx, black);
+      CGContextSetLineDash(ctx, 4.0, (CGFloat[]){4.0, 4.0}, 2);
+      CGContextStrokeRect(ctx, r);
+    }
+    CGColorRelease(white);
+    CGColorRelease(black);
+    CGContextRestoreGState(ctx);
+  }
+
+  if (!_selection || !_selection->active()) return;
+  RectI view = [self visibleCanvas];
+  int step = std::max(1, (int)std::lround(3.0 / std::max(0.05, (double)_zoom)));
+  std::vector<RectI> ants = _selection->boundary(view, step);
+  if (ants.empty()) return;
+  CGContextSaveGState(ctx);
+  CGFloat block = std::max(1.0, (CGFloat)step * _zoom);
+  for (size_t i = 0; i < ants.size(); ++i) {
+    const RectI& seg = ants[i];
+    BOOL light = ((seg.x / step + seg.y / step + _antPhase) & 1) == 0;
+    CGColorRef c = CGColorCreateGenericGray(light ? 1.0 : 0.0, light ? 0.95 : 0.85);
+    CGContextSetFillColorWithColor(ctx, c);
+    CGColorRelease(c);
+    NSPoint v = [self viewFromCanvas:NSMakePoint(seg.x, seg.y)];
+    CGContextFillRect(ctx, CGRectMake(v.x, v.y, block, block));
+  }
+  CGContextRestoreGState(ctx);
+}
+
+- (void)antTick:(NSTimer*)timer {
+  if (!_selection || !_selection->active()) return;
+  _antPhase = (_antPhase + 1) % 2;
+  [self setNeedsDisplay:YES];
 }
 
 - (void)drawBorderInContext:(CGContextRef)ctx {
@@ -1424,6 +1873,39 @@ static NSColor* colorFromColor(Color c) {
   NSPoint p = [self canvasFromView:v];
   if (p.x < 0 || p.y < 0 || p.x >= _doc->width() || p.y >= _doc->height()) return;
 
+  if (_tool == CanvasToolTransform) {
+    if (!_selection->active()) {
+      [self beginTransform];
+    }
+    if (_transforming) {
+      _transformDragStart = p;
+      [self setNeedsDisplay:YES];
+    }
+    return;
+  }
+
+  if (_tool == CanvasToolWand) {
+    TileCanvas flat(std::max(1, _doc->width()), std::max(1, _doc->height()));
+    std::vector<uint8_t> buf(static_cast<size_t>(_doc->width()) * _doc->height() * 4);
+    _doc->composite(_doc->bounds(), buf.data(), _doc->width(), Color{255, 255, 255, 255});
+    flat.loadRGBA(buf.data());
+    _selection->setWand(flat, (int)p.x, (int)p.y, (float)_wandTolerance,
+                        static_cast<SelectMode>(_selectMode));
+    _selection->contract();
+    [self selectionChanged];
+    return;
+  }
+
+  if (_tool == CanvasToolSelectRect || _tool == CanvasToolLasso) {
+    _selecting = YES;
+    _selectStart = p;
+    _selectCurrent = p;
+    _lassoPoints.clear();
+    if (_tool == CanvasToolLasso) _lassoPoints.push_back(PointI{(int)p.x, (int)p.y});
+    [self setNeedsDisplay:YES];
+    return;
+  }
+
   if (_tool == CanvasToolPicker) {
     Color c = [self compositeColorAtX:(int)p.x y:(int)p.y];
     if (c.a > 0) {
@@ -1434,8 +1916,8 @@ static NSColor* colorFromColor(Color c) {
 
   if (_tool == CanvasToolFill) {
     _undo->beginStroke(*[self layerCanvas]);
-    [self layerCanvas]->floodFill((int)p.x, (int)p.y, _brush->color, (float)_fillTolerance, Blend::Normal,
-                       _brush->opacity);
+    [self layerCanvas]->floodFill((int)p.x, (int)p.y, _brush->color, (float)_fillTolerance,
+                                  Blend::Normal, _brush->opacity, [self clipMask]);
     if (_undo->endStroke()) [self pushHistory:'p' layer:_doc->active()];
     [self setNeedsDisplay:YES];
     [self notify];
@@ -1455,7 +1937,7 @@ static NSColor* colorFromColor(Color c) {
   _strokeActive = YES;
   _lastPoint = p;
   _undo->beginStroke(*[self layerCanvas]);
-  _engine->begin(*[self layerCanvas], *_brush, (uint32_t)Stats::nowNs());
+  _engine->begin(*[self layerCanvas], *_brush, (uint32_t)Stats::nowNs(), [self clipMask]);
   StrokeSample s = [self sampleFor:event at:v];
   _engine->feed(s);
   _engine->flush(*[self layerCanvas]);
@@ -1468,7 +1950,7 @@ static NSColor* colorFromColor(Color c) {
   if (_tool == CanvasToolRect) kind = ShapeKind::Rectangle;
   if (_tool == CanvasToolEllipse) kind = ShapeKind::Ellipse;
   if (_engine->active()) _engine->cancel(*[self layerCanvas]);
-  _engine->begin(*[self layerCanvas], *_brush, (uint32_t)Stats::nowNs());
+  _engine->begin(*[self layerCanvas], *_brush, (uint32_t)Stats::nowNs(), [self clipMask]);
   traceShape(*_engine, kind, (float)_shapeStart.x, (float)_shapeStart.y,
              (float)_shapeCurrent.x, (float)_shapeCurrent.y, pressure);
   _engine->flush(*[self layerCanvas]);
@@ -1486,6 +1968,37 @@ static NSColor* colorFromColor(Color c) {
     [self clampCamera];
     [self setNeedsDisplay:YES];
     if (self.onViewChanged) self.onViewChanged();
+    return;
+  }
+
+  if (_transforming) {
+    NSPoint p = [self canvasFromView:v];
+    if (_transformDragStart.x >= 0) {
+      int dx = (int)std::lround(p.x - _transformDragStart.x);
+      int dy = (int)std::lround(p.y - _transformDragStart.y);
+      if (dx != _transformDX || dy != _transformDY) {
+        [self clearFloatAt:[self placedRect]];
+        _transformDX = dx;
+        _transformDY = dy;
+        [self blitFloatAt:[self placedRect]];
+        _cacheRevision = 0;
+      }
+    }
+    _hover = v;
+    [self setNeedsDisplay:YES];
+    return;
+  }
+
+  if (_selecting) {
+    _hover = v;
+    _selectCurrent = [self canvasFromView:v];
+    if (_tool == CanvasToolLasso) {
+      NSPoint c = [self canvasFromView:v];
+      PointI last = _lassoPoints.empty() ? PointI{} : _lassoPoints.back();
+      if (std::abs((int)c.x - last.x) >= 2 || std::abs((int)c.y - last.y) >= 2)
+        _lassoPoints.push_back(PointI{(int)c.x, (int)c.y});
+    }
+    [self setNeedsDisplay:YES];
     return;
   }
 
@@ -1508,6 +2021,29 @@ static NSColor* colorFromColor(Color c) {
     [self setNeedsDisplay:YES];
     return;
   }
+  if (_transforming) {
+    [self commitTransform];
+    return;
+  }
+
+  if (_selecting) {
+    SelectMode mode = static_cast<SelectMode>(_selectMode);
+    NSPoint a = _selectStart, b = _selectCurrent;
+    RectI rect = RectI::fromBounds((int)std::min(a.x, b.x), (int)std::min(a.y, b.y),
+                                   (int)std::max(a.x, b.x) + 1, (int)std::max(a.y, b.y) + 1)
+                     .intersected(_doc->bounds());
+    if (_tool == CanvasToolLasso && _lassoPoints.size() >= 3) {
+      _selection->setPolygon(_lassoPoints, mode);
+      _selection->contract();
+    } else if (!rect.empty()) {
+      _selection->setRect(rect, mode);
+    } else if (mode == SelectMode::Replace) {
+      _selection->clear();
+    }
+    [self selectionChanged];
+    return;
+  }
+
   if (_shapeActive) {
     _shapeActive = NO;
     _engine->end(*[self layerCanvas]);
@@ -1609,6 +2145,10 @@ static NSColor* colorFromColor(Color c) {
   NSString* key = event.charactersIgnoringModifiers.lowercaseString;
 
   if (event.keyCode == 53) {  // Esc
+    if (_transforming) {
+      [self cancelTransform];
+      return;
+    }
     if (_shapeActive || _strokeActive) {
       _shapeActive = NO;
       _strokeActive = NO;
@@ -1620,11 +2160,27 @@ static NSColor* colorFromColor(Color c) {
     }
     return;
   }
+  if (event.keyCode == 36 || event.keyCode == 76) {  // Return: fija la transformación
+    if (_transforming) {
+      [self commitTransform];
+      return;
+    }
+  }
   if ([key isEqualToString:@" "]) { _spaceDown = YES; [self setNeedsDisplay:YES]; return; }
 
   if (event.modifierFlags & NSEventModifierFlagCommand) {
     if ([key isEqualToString:@"z"]) {
       if (event.modifierFlags & NSEventModifierFlagShift) [self redo]; else [self undo];
+      return;
+    }
+    if ([key isEqualToString:@"a"]) { [self selectAll]; return; }
+    if ([key isEqualToString:@"d"]) { [self deselect]; return; }
+    if ([key isEqualToString:@"i"] && (event.modifierFlags & NSEventModifierFlagShift)) {
+      [self invertSelection];
+      return;
+    }
+    if ([key isEqualToString:@"c"] && (event.modifierFlags & NSEventModifierFlagShift)) {
+      [self cropToSelection];
       return;
     }
     if ([key isEqualToString:@"0"]) { [self fitToWindow]; return; }
@@ -1643,6 +2199,10 @@ static NSColor* colorFromColor(Color c) {
   if ([key isEqualToString:@"o"]) { self.tool = CanvasToolEllipse; return; }
   if ([key isEqualToString:@"i"]) { self.tool = CanvasToolPicker; return; }
   if ([key isEqualToString:@"h"]) { self.tool = CanvasToolHand; return; }
+  if ([key isEqualToString:@"m"]) { self.tool = CanvasToolSelectRect; return; }
+  if ([key isEqualToString:@"q"]) { self.tool = CanvasToolLasso; return; }
+  if ([key isEqualToString:@"w"]) { self.tool = CanvasToolWand; return; }
+  if ([key isEqualToString:@"t"]) { self.tool = CanvasToolTransform; return; }
   if ([key isEqualToString:@","]) { [self rotateBy:-M_PI / 12]; return; }
   if ([key isEqualToString:@"."]) { [self rotateBy:M_PI / 12]; return; }
   if ([key isEqualToString:@"["]) {

@@ -120,15 +120,27 @@ void UndoStack::push(Step step) {
   redo_.clear();
 }
 
-void UndoStack::snapshot(TileCanvas& canvas, RectI region) {
+void UndoStack::snapshot(TileCanvas& canvas, RectI region, int sizeW, int sizeH) {
   region = region.intersected(canvas.bounds());
   if (region.empty()) return;
   Step step;
   captureRegion(canvas, region, step);
+  if (sizeW > 0 && sizeH > 0) {
+    step.sizeW = sizeW;
+    step.sizeH = sizeH;
+  }
   push(std::move(step));
 }
 
-bool UndoStack::undo(TileCanvas& canvas) {
+void UndoStack::pushSize(int w, int h) {
+  if (w <= 0 || h <= 0) return;
+  Step step;
+  step.sizeW = w;
+  step.sizeH = h;
+  push(std::move(step));
+}
+
+bool UndoStack::undo(TileCanvas& canvas, int* outW, int* outH) {
   if (undo_.empty()) return false;
   if (active_) endStroke();
 
@@ -136,7 +148,17 @@ bool UndoStack::undo(TileCanvas& canvas) {
   undo_.pop_back();
 
   Step current;
-  if (step.fullRegion) {
+  if (step.hasSize()) {
+    // El paso de tamaño guarda la instantánea del tamaño viejo: se captura el
+    // estado actual completo, se redimensiona y se restaura.
+    current.sizeW = canvas.width();
+    current.sizeH = canvas.height();
+    captureRegion(canvas, canvas.bounds(), current);
+    if (outW) *outW = step.sizeW;
+    if (outH) *outH = step.sizeH;
+    canvas.resize(step.sizeW, step.sizeH);
+    if (step.fullRegion) restoreRegion(canvas, step);
+  } else if (step.fullRegion) {
     captureRegion(canvas, step.region, current);
     restoreRegion(canvas, step);
   } else {
@@ -149,14 +171,24 @@ bool UndoStack::undo(TileCanvas& canvas) {
   return true;
 }
 
-bool UndoStack::redo(TileCanvas& canvas) {
+bool UndoStack::redo(TileCanvas& canvas, int* outW, int* outH) {
   if (redo_.empty()) return false;
 
   Step step = std::move(redo_.back());
   redo_.pop_back();
 
   Step current;
-  if (step.fullRegion) {
+  if (step.hasSize()) {
+    // El paso de tamaño guarda la instantánea del tamaño viejo: se captura el
+    // estado actual completo, se redimensiona y se restaura.
+    current.sizeW = canvas.width();
+    current.sizeH = canvas.height();
+    captureRegion(canvas, canvas.bounds(), current);
+    if (outW) *outW = step.sizeW;
+    if (outH) *outH = step.sizeH;
+    canvas.resize(step.sizeW, step.sizeH);
+    if (step.fullRegion) restoreRegion(canvas, step);
+  } else if (step.fullRegion) {
     captureRegion(canvas, step.region, current);
     restoreRegion(canvas, step);
   } else {

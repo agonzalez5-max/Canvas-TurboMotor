@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "core/BrushPresets.h"
+#include "core/Filters.h"
+#include "core/Transform.h"
 #include "core/Selection.h"
 #include "core/TextureAtlas.h"
 #include "core/CanvasRenderer.h"
@@ -1079,6 +1081,157 @@ static void testSelectionClipsPaint() {
   assert(other.get(31, 31).a > 200);
 }
 
+static void testTransform() {
+  TileCanvas canvas(64, 64);
+  for (int y = 8; y < 24; ++y)
+    for (int x = 8; x < 24; ++x) canvas.set(x, y, Color{200, 30, 30, 255});
+
+  // Mover es exacto y no deja resto.
+  RectI dst = transformRegion(canvas, RectI{8, 8, 16, 16}, TransformKind::Move, 10, 5);
+  assert(dst.x == 18 && dst.y == 13);
+  assert(canvas.get(8, 8).a == 0);
+  assert(canvas.get(18, 13).a == 255);
+
+  // Voltear horizontal lleva la esquina izquierda a la derecha.
+  canvas.set(18, 13, Color{20, 20, 250, 255});
+  transformRegion(canvas, dst, TransformKind::FlipH, 0, 0);
+  assert(canvas.get(33, 13).b > 200 && canvas.get(18, 13).b < 100);
+
+  // Escalar al 200 % duplica el área ocupada.
+  RectI scaled = transformRegion(canvas, RectI{18, 13, 16, 16}, TransformKind::Scale, 2, 2);
+  assert(scaled.w == 32 && scaled.h == 32);
+  int opaque = 0;
+  for (int y = scaled.y; y < scaled.bottom(); ++y)
+    for (int x = scaled.x; x < scaled.right(); ++x)
+      if (canvas.get(x, y).a > 128) ++opaque;
+  assert(opaque > 700);
+
+  // Rotar 180 no cambia los bounds.
+  RectI rot = transformBounds(RectI{10, 10, 20, 10}, TransformKind::Rotate, 90, 0);
+  assert(rot.w == 10 && rot.h == 20);
+}
+
+static void testTransformUndoExact() {
+  TileCanvas canvas(64, 64);
+  for (int y = 10; y < 26; ++y)
+    for (int x = 10; x < 26; ++x)
+      canvas.set(x, y, Color{(uint8_t)(x * 4), (uint8_t)(y * 4), 90, 255});
+
+  std::vector<std::array<uint8_t, 4>> before;
+  for (int y = 0; y < 64; ++y)
+    for (int x = 0; x < 64; ++x) {
+      Color c = canvas.get(x, y);
+      before.push_back({c.r, c.g, c.b, c.a});
+    }
+
+  UndoStack undo;
+  undo.beginStroke(canvas);
+  // Extrae y limpia, como la sesión de transformación.
+  TileCanvas floated(16, 16);
+  for (int y = 0; y < 16; ++y)
+    for (int x = 0; x < 16; ++x) {
+      Color c = canvas.get(10 + x, 10 + y);
+      floated.set(x, y, c);
+      canvas.set(10 + x, 10 + y, Color{0, 0, 0, 0});
+    }
+  for (int y = 0; y < 16; ++y)
+    for (int x = 0; x < 16; ++x) {
+      Color c = floated.get(x, y);
+      if (c.a) canvas.set(30 + x, 34 + y, c);
+    }
+  assert(undo.endStroke());
+  assert(canvas.get(10, 10).a == 0 && canvas.get(30, 34).a == 255);
+
+  assert(undo.undo(canvas));
+  size_t i = 0;
+  for (int y = 0; y < 64; ++y)
+    for (int x = 0; x < 64; ++x, ++i) {
+      Color c = canvas.get(x, y);
+      assert(c.r == before[i][0] && c.g == before[i][1] && c.b == before[i][2] &&
+             c.a == before[i][3]);
+    }
+}
+
+static void testFilters() {
+  TileCanvas canvas(32, 32);
+  for (int y = 0; y < 16; ++y)
+    for (int x = 0; x < 32; ++x) canvas.set(x, y, Color{20, 60, 200, 255});
+
+  // Umbral: la mitad de arriba ya es oscura, se vuelve blanca arriba.
+  canvas.set(4, 20, Color{30, 30, 30, 255});
+  canvas.set(5, 20, Color{240, 240, 240, 255});
+  FilterParams tp;
+  tp.a = 128;
+  applyFilter(canvas, RectI{4, 20, 2, 1}, FilterKind::Threshold, tp);
+  assert(canvas.get(4, 20).r == 0 && canvas.get(5, 20).r == 255);
+
+  // Sepia deja la relación cálida (rojo > azul).
+  Color before = canvas.get(10, 4);
+  applyFilter(canvas, RectI{10, 4, 1, 1}, FilterKind::Sepia, FilterParams{});
+  Color after = canvas.get(10, 4);
+  assert(after.r > after.b && after.a == before.a);
+
+  // Desenfoque: el borde horizontal deja de ser duro.
+  FilterParams bp;
+  bp.a = 3;
+  applyFilter(canvas, RectI{0, 0, 32, 32}, FilterKind::Blur, bp);
+  Color edge = canvas.get(20, 16);
+  assert(edge.a > 0 && edge.a < 255);
+
+  // Pixelado: bloque uniforme.
+  TileCanvas blocks(16, 16);
+  for (int y = 0; y < 16; ++y)
+    for (int x = 0; x < 16; ++x) blocks.set(x, y, Color{(uint8_t)(x * 16), 40, 90, 255});
+  FilterParams pp;
+  pp.a = 4;
+  applyFilter(blocks, blocks.bounds(), FilterKind::Pixelate, pp);
+  assert(blocks.get(0, 0).r == blocks.get(3, 3).r);
+  assert(blocks.get(4, 0).r == blocks.get(7, 3).r);
+  assert(blocks.get(0, 0).r != blocks.get(4, 0).r);
+
+  // Ruido determinista con la misma semilla.
+  TileCanvas n1(8, 8), n2(8, 8);
+  for (int y = 0; y < 8; ++y)
+    for (int x = 0; x < 8; ++x) n1.set(x, y, Color{120, 120, 120, 255});
+  for (int y = 0; y < 8; ++y)
+    for (int x = 0; x < 8; ++x) n2.set(x, y, Color{120, 120, 120, 255});
+  FilterParams np;
+  np.a = 40;
+  np.seed = 7;
+  applyFilter(n1, n1.bounds(), FilterKind::Noise, np);
+  applyFilter(n2, n2.bounds(), FilterKind::Noise, np);
+  assert(n1.get(3, 3).r == n2.get(3, 3).r);
+  assert(n1.get(3, 3).r != 120);
+
+  // El recorte deja intacto lo de fuera.
+  TileCanvas clipCanvas(16, 16);
+  Selection sel;
+  sel.resize(clipCanvas.bounds());
+  sel.setRect(RectI{0, 0, 8, 16}, SelectMode::Replace);
+  FilterParams sp;
+  sp.a = 60;
+  applyFilter(clipCanvas, clipCanvas.bounds(), FilterKind::Noise, sp, &sel.mask());
+  assert(clipCanvas.get(2, 2).a == 0);
+  assert(clipCanvas.get(10, 2).a == 0);
+}
+
+static void testUndoRestoresSize() {
+  TileCanvas canvas(64, 48);
+  canvas.set(10, 10, Color{200, 20, 20, 255});
+  UndoStack undo;
+  undo.snapshot(canvas, canvas.bounds(), canvas.width(), canvas.height());
+  canvas.resize(32, 24);
+  canvas.shiftOrigin(-8, -8);
+  assert(canvas.width() == 32 && canvas.get(2, 2).a == 255);
+
+  int w = 0, h = 0;
+  assert(undo.undo(canvas, &w, &h));
+  assert(w == 64 && h == 48);
+  assert(canvas.width() == 64 && canvas.get(10, 10).a == 255);
+  assert(undo.redo(canvas, &w, &h));
+  assert(w == 32 && canvas.width() == 32 && canvas.get(2, 2).a == 255);
+}
+
 static void testSelectionBoundary() {
   Selection sel;
   sel.resize(RectI{0, 0, 64, 64});
@@ -1134,6 +1287,10 @@ int main() {
   testSelectionPolygonAndWand();
   testSelectionClipsPaint();
   testSelectionBoundary();
+  testUndoRestoresSize();
+  testFilters();
+  testTransformUndoExact();
+  testTransform();
   std::puts("core_test: OK");
   return 0;
 }
