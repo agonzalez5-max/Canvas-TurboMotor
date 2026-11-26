@@ -46,7 +46,9 @@ NSString* L(NSString* spanish) {
       @"Atajos" : @"Shortcuts", @"General" : @"General",
       @"El tema oscuro se aplica al lienzo; el cromo queda oscuro para no deslumbrar." :
           @"The dark theme applies to the canvas; the chrome stays dark to avoid glare.",
-      @"Restablecer atajos" : @"Reset shortcuts", @"Máscara rápida" : @"Quick mask", @"Máscara" : @"Mask", @"Usar capa de abajo" : @"Use layer below", @"Preferencias…" : @"Preferences…", @"Idioma" : @"Language", @"Tema" : @"Theme",
+      @"Restablecer atajos" : @"Reset shortcuts", @"Máscara rápida" : @"Quick mask", @"Nueva capa" : @"New layer",
+      @"Duplicar capa" : @"Duplicate layer", @"Eliminar capa" : @"Delete layer",
+      @"Subir capa" : @"Raise layer", @"Bajar capa" : @"Lower layer", @"Máscara" : @"Mask", @"Usar capa de abajo" : @"Use layer below", @"Preferencias…" : @"Preferences…", @"Idioma" : @"Language", @"Tema" : @"Theme",
       @"Tamaño" : @"Size", @"Dureza" : @"Hardness", @"Opacidad" : @"Opacity",
       @"Flujo" : @"Flow", @"Espaciado" : @"Spacing", @"Estabilizador" : @"Stabilizer",
       @"Tam. ↔ presión" : @"Size ↔ pressure", @"Opac. ↔ presión" : @"Opacity ↔ pressure",

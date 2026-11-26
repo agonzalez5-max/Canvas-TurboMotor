@@ -32,6 +32,8 @@ Objetivo: que la app se pueda usar sin conocer atajos, con una superficie comple
 - **Diálogos**: lienzo nuevo/redimensionar con predefinidos, orientación y etiquetas; guardar
   pincel con nombre accesible.
 - **i18n** es/en en menús, inspector, barra de estado y avisos.
+- **Botones de capa con nombre**: +, ⧉, −, ↑ y ↓ anuncian «Nueva capa», «Duplicar
+  capa», «Eliminar capa», «Subir capa» y «Bajar capa» en vez de un símbolo.
 - **Auditoría de accesibilidad** integrada: `CSP_A11Y_AUDIT=1` recorre la ventana visible
   (o la hoja abierta) y cuenta controles sin etiqueta.
 
