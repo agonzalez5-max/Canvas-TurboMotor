@@ -127,6 +127,47 @@
 
 #pragma mark - Delegado
 
+// Asa de arrastre para reordenar capas: cada paso de 14 px mueve una posición.
+@interface LayerGripView : NSView
+@property(nonatomic) NSInteger row;
+@property(nonatomic, copy) void (^onStep)(NSInteger row, int delta);
+@end
+
+@implementation LayerGripView {
+  NSPoint _anchor;
+}
+
+- (BOOL)isFlipped { return YES; }
+- (BOOL)acceptsFirstMouse:(NSEvent*)event { (void)event; return YES; }
+
+- (void)drawRect:(NSRect)dirtyRect {
+  (void)dirtyRect;
+  [[NSColor colorWithWhite:0.62 alpha:1] setFill];
+  for (int i = 0; i < 3; ++i)
+    NSRectFill(NSMakeRect(2, 3 + i * 4, 8, 1));
+}
+
+- (void)mouseDown:(NSEvent*)event {
+  _anchor = [self convertPoint:event.locationInWindow fromView:nil];
+}
+
+- (void)mouseDragged:(NSEvent*)event {
+  NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+  CGFloat dy = p.y - _anchor.y;
+  while (fabs(dy) >= 14) {
+    int delta = dy > 0 ? -1 : 1;  // vista invertida: bajar el ratón baja la capa
+    if (self.onStep) self.onStep(self.row, delta);
+    _anchor.y += dy > 0 ? 14 : -14;
+    dy = p.y - _anchor.y;
+  }
+}
+
+- (void)resetCursorRects {
+  [self addCursorRect:self.bounds cursor:NSCursor.openHandCursor];
+}
+
+@end
+
 @interface AppDelegate : NSObject <NSApplicationDelegate>
 @property(nonatomic, strong) NSWindow* window;
 @property(nonatomic, strong) CanvasView* canvas;
@@ -158,6 +199,16 @@
 @property(nonatomic, strong) NSView* inspectorView;
 @property(nonatomic, strong) NSButton* quickMaskButton;
 @property(nonatomic, strong) NSButton* fillReferenceButton;
+@property(nonatomic, strong) NSTextField* hexField;
+@property(nonatomic, strong) NSMutableArray<NSSlider*>* colorSliders;
+@property(nonatomic, strong) NSMutableArray<NSTextField*>* colorValues;
+@property(nonatomic, strong) NSStackView* toolRail;
+@property(nonatomic, strong) NSWindow* toolSheet;
+@property(nonatomic, strong) NSWindow* prefsSheet;
+@property(nonatomic) BOOL terminating;
+@property(nonatomic, strong) NSScrollView* inspectorScroll;
+@property(nonatomic, strong) NSStackView* swatchGrid;
+@property(nonatomic, strong) NSStackView* swatchRow;
 @property(nonatomic, strong) NSWindow* sizeSheet;
 @property(nonatomic, strong) NSTextField* sizeWidthField;
 @property(nonatomic, strong) NSTextField* sizeHeightField;
@@ -199,6 +250,7 @@
   rail.wantsLayer = YES;
   rail.layer.backgroundColor = [NSColor colorWithWhite:0.15 alpha:1.0].CGColor;
   rail.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+  rail.detachesHiddenViews = YES;
 
   self.toolButtons = [NSMutableArray array];
   NSArray* tools = @[
@@ -228,6 +280,8 @@
   fitButton.target = self;
   fitButton.action = @selector(fitToWindow:);
   [rail addArrangedSubview:fitButton];
+  self.toolRail = rail;
+  [self applyToolVisibility];
 
   // Columna central.
   NSStackView* center = [[NSStackView alloc] init];
@@ -353,6 +407,18 @@
 
   if (demo) {
     [self.canvas runVisualDemo];
+    if (const char* scrollTo = std::getenv("CSP_DEMO_INSPECTOR")) {
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC),
+                     dispatch_get_main_queue(), ^{
+                       NSClipView* clip = self.inspectorScroll.contentView;
+                       CGFloat maxY = MAX(0, clip.documentView.frame.size.height -
+                                              clip.bounds.size.height);
+                       CGFloat y = strcmp(scrollTo, "bottom") == 0 ? maxY
+                                                                  : (CGFloat)atof(scrollTo);
+                       [clip scrollToPoint:NSMakePoint(0, MIN(y, maxY))];
+                       [self.inspectorScroll reflectScrolledClipView:clip];
+                     });
+    }
     if (const char* gd = std::getenv("CSP_DEMO_GUIDE")) {
       self.canvas.guideMode = strcmp(gd, "v") == 0 ? GuideSymmetryV
                               : strcmp(gd, "h") == 0 ? GuideSymmetryH
@@ -657,9 +723,11 @@
     [stack.topAnchor constraintEqualToAnchor:doc.topAnchor],
     [stack.leadingAnchor constraintEqualToAnchor:doc.leadingAnchor],
     [stack.trailingAnchor constraintEqualToAnchor:doc.trailingAnchor],
+    [stack.bottomAnchor constraintEqualToAnchor:doc.bottomAnchor],
     [stack.widthAnchor constraintEqualToConstant:252],
   ]];
   scroll.documentView = doc;
+  self.inspectorScroll = scroll;
 
   [stack addArrangedSubview:[self label:L(@"PINCEL") size:10 mono:YES]];
   NSPopUpButton* preset = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 220, 22) pullsDown:NO];
@@ -745,6 +813,55 @@
   NSButton* curveReset = [self textButton:L(@"Restablecer curva") action:@selector(curveReset:)];
   curveReset.font = [NSFont systemFontOfSize:11];
   [stack addArrangedSubview:curveReset];
+
+  [stack addArrangedSubview:[self label:L(@"COLOR") size:10 mono:YES]];
+  self.colorSliders = [NSMutableArray array];
+  self.colorValues = [NSMutableArray array];
+  NSStackView* hexRow = [[NSStackView alloc] init];
+  hexRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+  hexRow.spacing = 6;
+  self.hexField = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 96, 22)];
+  self.hexField.placeholderString = @"#RRGGBB";
+  self.hexField.target = self;
+  self.hexField.action = @selector(hexChanged:);
+  self.hexField.accessibilityLabel = L(@"Color hexadecimal");
+  [self.hexField.widthAnchor constraintEqualToConstant:96].active = YES;
+  [hexRow addArrangedSubview:self.hexField];
+  NSButton* addSwatch = [self textButton:L(@"+ Muestra") action:@selector(addSwatch:)];
+  addSwatch.font = [NSFont systemFontOfSize:10];
+  addSwatch.accessibilityLabel = L(@"Añadir muestra de color");
+  [hexRow addArrangedSubview:addSwatch];
+  [stack addArrangedSubview:hexRow];
+
+  NSArray* componentNames = @[ @"R", @"G", @"B" ];
+  for (NSString* name in componentNames) {
+    NSStackView* row = [[NSStackView alloc] init];
+    row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    row.spacing = 6;
+    NSTextField* tag = [self label:name size:10 mono:YES];
+    [tag.widthAnchor constraintEqualToConstant:12].active = YES;
+    NSSlider* slider = [NSSlider sliderWithValue:0 minValue:0 maxValue:255 target:self
+                                          action:@selector(colorComponentChanged:)];
+    slider.continuous = YES;
+    slider.accessibilityLabel = [NSString stringWithFormat:@"%@ %@", L(@"Componente"), name];
+    [slider.widthAnchor constraintEqualToConstant:160].active = YES;
+    NSTextField* value = [self label:@"0" size:10 mono:YES];
+    value.alignment = NSTextAlignmentRight;
+    [value.widthAnchor constraintEqualToConstant:34].active = YES;
+    [row addArrangedSubview:tag];
+    [row addArrangedSubview:slider];
+    [row addArrangedSubview:value];
+    [self.colorSliders addObject:slider];
+    [self.colorValues addObject:value];
+    [stack addArrangedSubview:row];
+  }
+
+  self.swatchGrid = [[NSStackView alloc] init];
+  self.swatchGrid.orientation = NSUserInterfaceLayoutOrientationVertical;
+  self.swatchGrid.alignment = NSLayoutAttributeLeading;
+  self.swatchGrid.spacing = 4;
+  [stack addArrangedSubview:self.swatchGrid];
+  [self rebuildSwatches];
 
   NSBox* sepFill = [NSBox new];
   sepFill.title = @"";
@@ -956,6 +1073,11 @@
   [self.navigator.heightAnchor constraintEqualToConstant:170].active = YES;
   [stack addArrangedSubview:self.navigator];
 
+  // El documento del scroll crece con el contenido; el propio stack no se comprime.
+  [stack layoutSubtreeIfNeeded];
+  CGFloat height = MAX(940, stack.fittingSize.height + 8);
+  doc.frame = NSMakeRect(0, 0, 252, height);
+
   return container;
 }
 
@@ -1039,6 +1161,19 @@
     top.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     top.spacing = 4;
     top.alignment = NSLayoutAttributeCenterY;
+    LayerGripView* grip = [[LayerGripView alloc] initWithFrame:NSMakeRect(0, 0, 12, 16)];
+    grip.row = i;
+    grip.translatesAutoresizingMaskIntoConstraints = NO;
+    [grip.widthAnchor constraintEqualToConstant:12].active = YES;
+    [grip.heightAnchor constraintEqualToConstant:16].active = YES;
+    grip.toolTip = L(@"Arrastrar para reordenar");
+    grip.accessibilityLabel = [NSString stringWithFormat:@"%@ %d", L(@"Reordenar capa"), (int)i + 1];
+    __weak AppDelegate* weakRows = self;
+    grip.onStep = ^(NSInteger row, int delta) {
+      int to = (int)row + (delta > 0 ? 1 : -1);
+      if ([weakRows.canvas moveLayerFrom:(int)row to:to]) [weakRows reloadLayers];
+    };
+    [top addArrangedSubview:grip];
     NSButton* eye = [NSButton checkboxWithTitle:@"" target:self action:@selector(layerVisibility:)];
     eye.tag = i;
     eye.state = [self.canvas layerVisibleAtIndex:i] ? NSControlStateValueOn : NSControlStateValueOff;
@@ -1155,7 +1290,8 @@
 - (void)buildMenu {
   NSMenu* main = [NSMenu new];
 
-  NSMenuItem* appItem = [NSMenuItem new];
+  NSString* appName = NSProcessInfo.processInfo.processName;
+  NSMenuItem* appItem = [[NSMenuItem alloc] initWithTitle:appName action:nil keyEquivalent:@""];
   [main addItem:appItem];
   NSMenu* appMenu = [NSMenu new];
   [appMenu addItemWithTitle:L(@"Acerca de") action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
@@ -1163,10 +1299,10 @@
   [appMenu insertItemWithTitle:L(@"Preferencias…") action:@selector(showPreferences:)
                 keyEquivalent:@"," atIndex:1];
   [appMenu addItem:[NSMenuItem separatorItem]];
-  [appMenu addItemWithTitle:L(@"Salir") action:@selector(terminate:) keyEquivalent:@"q"];
+  [appMenu addItemWithTitle:L(@"Salir") action:@selector(quitApp:) keyEquivalent:@"q"];
   appItem.submenu = appMenu;
 
-  NSMenuItem* fileItem = [NSMenuItem new];
+  NSMenuItem* fileItem = [[NSMenuItem alloc] initWithTitle:L(@"Archivo") action:nil keyEquivalent:@""];
   [main addItem:fileItem];
   NSMenu* fileMenu = [NSMenu new];
   [fileMenu addItemWithTitle:L(@"Nuevo lienzo…") action:@selector(newCanvas:) keyEquivalent:@"n"];
@@ -1178,7 +1314,7 @@
   fileMenu.itemArray.lastObject.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
   fileItem.submenu = fileMenu;
 
-  NSMenuItem* editItem = [NSMenuItem new];
+  NSMenuItem* editItem = [[NSMenuItem alloc] initWithTitle:L(@"Edición") action:nil keyEquivalent:@""];
   [main addItem:editItem];
   NSMenu* editMenu = [NSMenu new];
   [editMenu addItemWithTitle:L(@"Deshacer") action:@selector(undo:) keyEquivalent:@"z"];
@@ -1188,7 +1324,7 @@
   [editMenu addItemWithTitle:L(@"Limpiar lienzo") action:@selector(clearCanvas:) keyEquivalent:@""];
   editItem.submenu = editMenu;
 
-  NSMenuItem* layerItem = [NSMenuItem new];
+  NSMenuItem* layerItem = [[NSMenuItem alloc] initWithTitle:L(@"Capa") action:nil keyEquivalent:@""];
   [main addItem:layerItem];
   NSMenu* layerMenu = [NSMenu new];
   [layerMenu addItemWithTitle:L(@"Nueva capa") action:@selector(addLayer:) keyEquivalent:@"N"];
@@ -1218,7 +1354,7 @@
   blendItem.submenu = blendMenu;
   layerItem.submenu = layerMenu;
 
-  NSMenuItem* viewItem = [NSMenuItem new];
+  NSMenuItem* viewItem = [[NSMenuItem alloc] initWithTitle:L(@"Ver") action:nil keyEquivalent:@""];
   [main addItem:viewItem];
   NSMenu* viewMenu = [NSMenu new];
   [viewMenu addItemWithTitle:L(@"Ajustar a ventana") action:@selector(fitToWindow:) keyEquivalent:@"0"];
@@ -1244,7 +1380,7 @@
   guideRoot.submenu = guideMenu;
   viewItem.submenu = viewMenu;
 
-  NSMenuItem* toolItem = [NSMenuItem new];
+  NSMenuItem* toolItem = [[NSMenuItem alloc] initWithTitle:L(@"Herramientas") action:nil keyEquivalent:@""];
   [main addItem:toolItem];
   NSMenu* toolMenu = [NSMenu new];
   NSArray* names = @[ @"Pincel", @"Lápiz", @"Borrador", @"Relleno", @"Línea", @"Rectángulo",
@@ -1254,9 +1390,13 @@
     NSMenuItem* item = [toolMenu addItemWithTitle:L(names[i]) action:@selector(toolSelected:) keyEquivalent:@""];
     item.tag = (NSInteger)i;
   }
+  [toolMenu addItem:[NSMenuItem separatorItem]];
+  [toolMenu addItemWithTitle:L(@"Configurar barra…")
+                      action:@selector(configureToolbar:)
+               keyEquivalent:@""];
   toolItem.submenu = toolMenu;
 
-  NSMenuItem* selectItem = [NSMenuItem new];
+  NSMenuItem* selectItem = [[NSMenuItem alloc] initWithTitle:L(@"Selección") action:nil keyEquivalent:@""];
   [main addItem:selectItem];
   NSMenu* selectMenu = [NSMenu new];
   [selectMenu addItemWithTitle:L(@"Seleccionar todo") action:@selector(selectAllAction:) keyEquivalent:@"a"];
@@ -1274,7 +1414,7 @@
       NSEventModifierFlagCommand | NSEventModifierFlagShift;
   selectItem.submenu = selectMenu;
 
-  NSMenuItem* filterItem = [NSMenuItem new];
+  NSMenuItem* filterItem = [[NSMenuItem alloc] initWithTitle:L(@"Filtro") action:nil keyEquivalent:@""];
   [main addItem:filterItem];
   NSMenu* filterMenu = [NSMenu new];
   NSArray* filterNames = @[ @"Desenfoque", @"Enfocar", @"Ruido", @"Umbral", @"Niveles",
@@ -1287,7 +1427,7 @@
   }
   filterItem.submenu = filterMenu;
 
-  NSMenuItem* helpItem = [NSMenuItem new];
+  NSMenuItem* helpItem = [[NSMenuItem alloc] initWithTitle:L(@"Ayuda") action:nil keyEquivalent:@""];
   [main addItem:helpItem];
   NSMenu* helpMenu = [NSMenu new];
   [helpMenu addItemWithTitle:L(@"Atajos y gestos") action:@selector(showHelp:) keyEquivalent:@"?"];
@@ -1300,6 +1440,124 @@
 #pragma mark - Acciones
 
 - (void)toolSelected:(NSButton*)sender { self.canvas.tool = (CanvasTool)sender.tag; }
+
+- (void)quitApp:(id)sender {
+  (void)sender;
+  for (NSWindow* sheet in @[ self.toolSheet ?: NSNull.null, self.sizeSheet ?: NSNull.null,
+                             self.prefsSheet ?: NSNull.null ]) {
+    if ([sheet isKindOfClass:NSWindow.class] && sheet.sheetParent)
+      [self.window endSheet:(NSWindow*)sheet];
+  }
+  self.toolSheet = nil;
+  self.sizeSheet = nil;
+  self.prefsSheet = nil;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [NSApp terminate:nil];
+  });
+}
+
+- (NSArray<NSString*>*)toolNamesForTags {
+  return @[ @"Pincel", @"Lápiz", @"Borrador", @"Relleno", @"Línea", @"Rectángulo", @"Elipse",
+            @"Cuentagotas", @"Mano", @"Marco", @"Lazo", @"Varita", @"Transformar" ];
+}
+
+- (void)applyToolVisibility {
+  NSArray* hidden = [NSUserDefaults.standardUserDefaults arrayForKey:@"hiddenTools"];
+  for (NSButton* b in self.toolButtons)
+    b.hidden = [hidden containsObject:[NSString stringWithFormat:@"%ld", (long)b.tag]];
+  if (!hidden.count) for (NSButton* b in self.toolButtons) b.hidden = NO;
+}
+
+- (void)toolVisibilityToggled:(NSButton*)sender {
+  if (sender.state == NSControlStateValueOn) sender.title = L(@"Visible");
+  else sender.title = L(@"Oculto");
+  NSMutableArray* hidden = [NSMutableArray array];
+  for (NSButton* b in self.toolButtons)
+    if (b.hidden) [hidden addObject:[NSString stringWithFormat:@"%ld", (long)b.tag]];
+  [NSUserDefaults.standardUserDefaults setObject:hidden forKey:@"hiddenTools"];
+}
+
+- (void)toolSwitchChanged:(NSButton*)sender {
+  BOOL visible = sender.state == NSControlStateValueOn;
+  // La barra y la hoja comparten tags: el botón de la barra con ese tag.
+  for (NSButton* b in self.toolButtons) if (b.tag == sender.tag) b.hidden = !visible;
+  NSMutableArray* hidden = [NSMutableArray array];
+  for (NSButton* b in self.toolButtons)
+    if (b.hidden) [hidden addObject:[NSString stringWithFormat:@"%ld", (long)b.tag]];
+  [NSUserDefaults.standardUserDefaults setObject:hidden forKey:@"hiddenTools"];
+}
+
+- (void)showAllTools:(id)sender {
+  (void)sender;
+  for (NSButton* b in self.toolButtons) b.hidden = NO;
+  [NSUserDefaults.standardUserDefaults removeObjectForKey:@"hiddenTools"];
+  for (NSButton* b in self.toolSheet.contentView.subviews) {
+    if ([b isKindOfClass:NSButton.class] &&
+        [b.accessibilityLabel hasPrefix:L(@"Mostrar")])
+      b.state = NSControlStateValueOn;
+    if ([b isKindOfClass:NSButton.class] && b.tag >= 0) b.state = NSControlStateValueOn;
+  }
+}
+
+- (void)configureToolbar:(id)sender {
+  (void)sender;
+  NSArray<NSString*>* names = [self toolNamesForTags];
+  CGFloat sheetHeight = 60 + 30 * names.count + 54;
+  NSWindow* w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 320, sheetHeight)
+                                            styleMask:NSWindowStyleMaskTitled
+                                              backing:NSBackingStoreBuffered
+                                                defer:NO];
+  w.title = L(@"Barra de herramientas");
+  w.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+  NSView* content = w.contentView;
+  content.wantsLayer = YES;
+  content.layer.backgroundColor = [NSColor colorWithWhite:0.14 alpha:1.0].CGColor;
+
+  NSTextField* note = [NSTextField labelWithString:L(@"Marca las que quieras en el raíl.")];
+  note.font = [NSFont systemFontOfSize:10];
+  note.textColor = NSColor.secondaryLabelColor;
+  note.frame = NSMakeRect(16, sheetHeight - 30, 288, 22);
+  note.lineBreakMode = NSLineBreakByTruncatingTail;
+  [content addSubview:note];
+
+  for (NSUInteger i = 0; i < names.count; ++i) {
+    CGFloat y = sheetHeight - 58 - 30 * i;
+    NSButton* b = [NSButton checkboxWithTitle:L(names[i]) target:self
+                                       action:@selector(toolSwitchChanged:)];
+    b.tag = (NSInteger)i;
+    b.frame = NSMakeRect(16, y, 200, 22);
+    BOOL visible = YES;
+    for (NSButton* railButton in self.toolButtons) if (railButton.tag == (NSInteger)i)
+      visible = !railButton.hidden;
+    b.state = visible ? NSControlStateValueOn : NSControlStateValueOff;
+    b.accessibilityLabel = [NSString stringWithFormat:@"%@ %@", L(@"Mostrar"), L(names[i])];
+    [content addSubview:b];
+  }
+
+  NSButton* all = [NSButton buttonWithTitle:L(@"Mostrar todas") target:self
+                                     action:@selector(showAllTools:)];
+  all.frame = NSMakeRect(16, 16, 130, 26);
+  all.bezelStyle = NSBezelStyleRounded;
+  all.controlSize = NSControlSizeSmall;
+  all.accessibilityLabel = L(@"Mostrar todas");
+  [content addSubview:all];
+  NSButton* close = [NSButton buttonWithTitle:L(@"Cerrar") target:self
+                                       action:@selector(closeToolSheet:)];
+  close.frame = NSMakeRect(226, 16, 78, 26);
+  close.bezelStyle = NSBezelStyleRounded;
+  close.controlSize = NSControlSizeSmall;
+  close.keyEquivalent = @"\r";
+  [content addSubview:close];
+
+  self.toolSheet = w;
+  [self.window beginSheet:w completionHandler:nil];
+}
+
+- (void)closeToolSheet:(id)sender {
+  (void)sender;
+  if (self.toolSheet) [self.window endSheet:self.toolSheet];
+  self.toolSheet = nil;
+}
 
 - (void)filterKindChanged:(NSPopUpButton*)sender {
   [self syncFilterControls];
@@ -1579,11 +1837,26 @@
   reset.frame = NSMakeRect(12, 12, 180, 26);
   reset.accessibilityLabel = L(@"Restablecer atajos");
   [kv addSubview:reset];
+
+  NSButton* closePrefs = [NSButton buttonWithTitle:L(@"Cerrar") target:self
+                                            action:@selector(closePrefsSheet:)];
+  closePrefs.bezelStyle = NSBezelStyleRounded;
+  closePrefs.frame = NSMakeRect(420, 12, 76, 26);
+  closePrefs.keyEquivalent = @"\e";
+  closePrefs.accessibilityLabel = L(@"Cerrar preferencias");
+  [body addSubview:closePrefs];
   self.prefsGeneral = gv;
   self.prefsKeys = kv;
   self.prefsTabs = tabs;
+  self.prefsSheet = w;
 
   [self.window beginSheet:w completionHandler:nil];
+}
+
+- (void)closePrefsSheet:(id)sender {
+  (void)sender;
+  if (self.prefsSheet) [self.window endSheet:self.prefsSheet];
+  self.prefsSheet = nil;
 }
 
 - (void)prefsTabChanged:(NSSegmentedControl*)sender {
@@ -1689,6 +1962,7 @@
     v.stringValue = [NSString stringWithFormat:@"%.2f", value];
   }
   self.colorWell.color = self.canvas.currentColor;
+  [self syncColorControls];
   [self syncFollow:self.followButton];
   [self syncCurve];
   [self syncPaperButton];
@@ -1722,7 +1996,131 @@
   [self syncControls];
 }
 
-- (void)colorChanged:(NSColorWell*)sender { [self.canvas setColor:sender.color]; }
+- (void)colorChanged:(NSColorWell*)sender { [self applyColor:sender.color]; }
+
+- (void)applyColor:(NSColor*)color {
+  NSColor* srgb = [color colorUsingColorSpace:NSColorSpace.sRGBColorSpace] ?: color;
+  [self.canvas setColor:srgb];
+  self.colorWell.color = srgb;
+  [self syncColorControls];
+}
+
+- (void)syncColorControls {
+  NSColor* c = [self.canvas.currentColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+  if (!c) return;
+  CGFloat r = 0, g = 0, b = 0;
+  [c getRed:&r green:&g blue:&b alpha:nullptr];
+  int comps[3] = {(int)lround(r * 255), (int)lround(g * 255), (int)lround(b * 255)};
+  if (self.colorSliders.count == 3) {
+    for (int i = 0; i < 3; ++i) {
+      [(NSSlider*)self.colorSliders[i] setDoubleValue:comps[i]];
+      [(NSTextField*)self.colorValues[i] setStringValue:[NSString stringWithFormat:@"%d", comps[i]]];
+    }
+  }
+  NSString* hex = [NSString stringWithFormat:@"#%02X%02X%02X", comps[0], comps[1], comps[2]];
+  if (![self.hexField.stringValue isEqualToString:hex]) self.hexField.stringValue = hex;
+}
+
+- (void)colorComponentChanged:(NSSlider*)sender {
+  (void)sender;
+  if (self.colorSliders.count != 3) return;
+  [self applyColor:[NSColor colorWithSRGBRed:[self.colorSliders[0] doubleValue] / 255.0
+                                       green:[self.colorSliders[1] doubleValue] / 255.0
+                                        blue:[self.colorSliders[2] doubleValue] / 255.0
+                                       alpha:1.0]];
+}
+
+- (void)hexChanged:(NSTextField*)sender {
+  NSString* text = [sender.stringValue stringByTrimmingCharactersInSet:
+      NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  if ([text hasPrefix:@"#"]) text = [text substringFromIndex:1];
+  if (text.length != 6) {
+    [self syncColorControls];
+    return;
+  }
+  unsigned value = 0;
+  NSScanner* scanner = [NSScanner scannerWithString:text];
+  if (![scanner scanHexInt:&value]) {
+    [self syncColorControls];
+    return;
+  }
+  [self applyColor:[NSColor colorWithSRGBRed:((value >> 16) & 0xFF) / 255.0
+                                       green:((value >> 8) & 0xFF) / 255.0
+                                        blue:(value & 0xFF) / 255.0
+                                       alpha:1.0]];
+}
+
+- (NSMutableArray<NSString*>*)swatchList {
+  NSArray* saved = [NSUserDefaults.standardUserDefaults arrayForKey:@"swatches"];
+  if (saved.count) return [saved mutableCopy];
+  return [@[ @"#1C57D6", @"#E87E3A", @"#E8C33A", @"#3AB07A", @"#2AA6D6",
+             @"#8B5CF6", @"#E45A7A", @"#111318", @"#FFFFFF", @"#B9BEC6",
+             @"#6B7280", @"#7A4A2B" ] mutableCopy];
+}
+
+- (void)rebuildSwatches {
+  for (NSView* v in self.swatchGrid.arrangedSubviews)
+    [self.swatchGrid removeArrangedSubview:v];
+  for (NSView* v in self.swatchGrid.subviews) [v removeFromSuperview];
+  NSArray<NSString*>* list = [self swatchList];
+  NSStackView* row = nil;
+  for (NSUInteger i = 0; i < list.count; ++i) {
+    if (i % 8 == 0) {
+      row = [[NSStackView alloc] init];
+      row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+      row.spacing = 4;
+      [self.swatchGrid addArrangedSubview:row];
+    }
+    NSString* hex = list[i];
+    NSButton* b = [NSButton buttonWithTitle:@"" target:self action:@selector(swatchClicked:)];
+    b.bordered = NO;
+    b.wantsLayer = YES;
+    b.layer.cornerRadius = 3;
+    b.layer.borderWidth = 1;
+    b.layer.borderColor = [NSColor colorWithWhite:1 alpha:0.22].CGColor;
+    b.identifier = hex;
+    b.accessibilityLabel = [NSString stringWithFormat:@"%@ %@", L(@"Muestra"), hex];
+    b.toolTip = hex;
+    [b.widthAnchor constraintEqualToConstant:22].active = YES;
+    [b.heightAnchor constraintEqualToConstant:22].active = YES;
+    unsigned value = 0;
+    NSScanner* scanner =
+        [NSScanner scannerWithString:[hex hasPrefix:@"#"] ? [hex substringFromIndex:1] : hex];
+    [scanner scanHexInt:&value];
+    b.layer.backgroundColor = [NSColor colorWithSRGBRed:((value >> 16) & 0xFF) / 255.0
+                                                 green:((value >> 8) & 0xFF) / 255.0
+                                                  blue:(value & 0xFF) / 255.0
+                                                 alpha:1.0].CGColor;
+    [row addArrangedSubview:b];
+  }
+}
+
+- (void)swatchClicked:(NSButton*)sender {
+  unsigned value = 0;
+  NSString* hex = sender.identifier ?: @"";
+  NSScanner* scanner = [NSScanner scannerWithString:[hex hasPrefix:@"#"] ? [hex substringFromIndex:1] : hex];
+  [scanner scanHexInt:&value];
+  [self applyColor:[NSColor colorWithSRGBRed:((value >> 16) & 0xFF) / 255.0
+                                       green:((value >> 8) & 0xFF) / 255.0
+                                        blue:(value & 0xFF) / 255.0
+                                       alpha:1.0]];
+}
+
+- (void)addSwatch:(id)sender {
+  (void)sender;
+  NSColor* c = [self.canvas.currentColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+  if (!c) return;
+  CGFloat r = 0, g = 0, b = 0;
+  [c getRed:&r green:&g blue:&b alpha:nullptr];
+  NSString* hex = [NSString stringWithFormat:@"#%02X%02X%02X", (int)lround(r * 255),
+                                             (int)lround(g * 255), (int)lround(b * 255)];
+  NSMutableArray* list = [self swatchList];
+  if ([list containsObject:hex]) [list removeObject:hex];
+  [list insertObject:hex atIndex:0];
+  while (list.count > 24) [list removeLastObject];
+  [NSUserDefaults.standardUserDefaults setObject:list forKey:@"swatches"];
+  [self rebuildSwatches];
+}
 - (void)reloadPresets {
   if (!self.presetPopup) return;
   int selected = (int)self.presetPopup.indexOfSelectedItem;
@@ -2045,6 +2443,20 @@
 - (void)applicationWillTerminate:(NSNotification*)note {
   (void)note;
   [self.canvas autosaveNow];
+}
+
+// Con una hoja abierta el cierre se quedaba esperando: se cierra antes de salir.
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)app {
+  (void)app;
+  if (!self.terminating && self.window.attachedSheet) {
+    self.terminating = YES;
+    [self.window endSheet:self.window.attachedSheet];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [NSApp terminate:nil];
+    });
+    return NSTerminateCancel;
+  }
+  return NSTerminateNow;
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)app {

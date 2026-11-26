@@ -414,6 +414,17 @@ static NSColor* colorFromColor(Color c) {
   }
 }
 
+- (BOOL)moveLayerFrom:(int)from to:(int)to {
+  if (_engine->active()) return NO;
+  if (from == to || from < 0 || to < 0 || from >= [self layerCount] || to >= [self layerCount])
+    return NO;
+  if (!_layerHistory->moveLayer(*_doc, from, to)) return NO;
+  [self pushHistory:'l' layer:nullptr];
+  [self setNeedsDisplay:YES];
+  [self notify];
+  return YES;
+}
+
 - (void)setLayerVisible:(BOOL)visible atIndex:(int)index {
   if (index < 0 || index >= [self layerCount]) return;
   LayerProps props = _doc->layer(index).props();

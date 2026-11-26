@@ -98,6 +98,7 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 - (void)deleteActiveLayer;
 - (void)duplicateActiveLayer;
 - (void)moveActiveLayerBy:(int)delta;
+- (BOOL)moveLayerFrom:(int)from to:(int)to;
 - (void)setLayerVisible:(BOOL)visible atIndex:(int)index;
 - (void)setLayerOpacity:(CGFloat)opacity atIndex:(int)index;
 - (void)renameLayerAtIndex:(int)index to:(NSString*)name;
