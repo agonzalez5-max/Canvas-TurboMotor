@@ -11,7 +11,7 @@ OBJCFLAGS:= -fobjc-arc -fmodules
 LDFLAGS  := -framework Cocoa -framework QuartzCore -framework UniformTypeIdentifiers -framework Metal -framework CoreVideo -lz
 SIGN_ID  ?= -
 
-.PHONY: all app run clean check test perf selftest bench gate metal
+.PHONY: all app run clean check test perf selftest bench gate metal uitest
 
 all: app
 
@@ -65,6 +65,13 @@ selftest: app
 bench: build/bench_strokes
 	./build/bench_strokes
 	sips -s format png build/bench_strokes.ppm --out build/bench_strokes.png >/dev/null
+
+# Tarea guiada de F5 con ratón sintético (necesita permisos de Accesibilidad).
+uitest: app tests/ui/drag
+	tests/ui/task-f5.sh
+
+tests/ui/drag: tests/ui/drag.swift
+	swiftc -O $< -o $@
 
 gate: build/gate_stroke
 	./build/gate_stroke

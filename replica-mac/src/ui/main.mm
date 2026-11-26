@@ -625,7 +625,9 @@
         [png2 writeToFile:[NSString stringWithUTF8String:std::getenv("CSP_SNAPSHOT_CPU")]
                 atomically:YES];
       }
-      [NSApp terminate:nil];
+      // Con CSP_SNAPSHOT_KEEP la app sobrevive a la captura: los guiones de
+      // interfaz sacan varias y deciden cuándo cerrar.
+      if (!std::getenv("CSP_SNAPSHOT_KEEP")) [NSApp terminate:nil];
     });
   }
 

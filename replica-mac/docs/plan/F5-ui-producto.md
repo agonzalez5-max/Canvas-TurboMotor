@@ -118,9 +118,15 @@ Cada paso son dos o tres clics; el presupuesto de 3 minutos deja margen holgado.
   tarda segundos o falla con el proceso ocupado. Las pulsaciones de la tarea guiada pasan
   a usar la barra de menús (árbol pequeño, mismos `action`): las mismas tres capas, el
   filtro y la exportación en 7,5 s de reloj.
-- Queda un fallo intermitente por confirmar: tras el clic de menú del filtro, con tres
-  capas, alguna consulta AX devuelve «no puede obtenerse process». La app sigue viva y
-  responde en cuanto se repite la consulta; el reintento con espera ya está en el guion.
+- Los guiones y el ratón sintético viven en `tests/ui/` (`make uitest`), no en `/tmp`, que
+  el sistema vacía entre sesiones: `drag` es un binario Swift con CGEvent y los pasos se
+  pulsan por título con `press.applescript`.
+- El fallo que parecía de accesibilidad era la captura de estado: `CSP_SNAPSHOT` cierra
+  la app al terminar y, con 15 s de retraso desde el arranque, caía justo encima del paso
+  de exportación (el guion empieza a contar tras 8 s de arranque). Desde ahí todo fallaba
+  con «no puede obtenerse process» aunque la app hubiera estado viva hasta ese instante.
+  `CSP_SNAPSHOT_KEEP` deja la app viva tras capturar y el guion espera el PNG antes de
+  cerrar.
 
 ## Pendiente
 
