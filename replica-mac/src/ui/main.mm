@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #import "CanvasView.h"
+#import "Localize.h"
 #import "CurveEditor.h"
 #include "core/BrushPresets.h"
 #include "core/Types.h"
@@ -152,12 +153,17 @@
 @property(nonatomic, strong) NSTextField* filterALabel;
 @property(nonatomic, strong) NSTextField* filterBLabel;
 @property(nonatomic) int lastFilterKind;
+@property(nonatomic, strong) NSStackView* historyStack;
+@property(nonatomic, strong) NSView* inspectorView;
 @end
 
 @implementation AppDelegate
 
 - (void)applicationDidFinishLaunching:(NSNotification*)note {
   (void)note;
+  NSString* language = [NSUserDefaults.standardUserDefaults stringForKey:@"language"];
+  LSetLanguage(language.length ? language : @"es");
+  [self.window setAppearance:nil];
   NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
   [self buildMenu];
 
@@ -181,6 +187,7 @@
   rail.edgeInsets = NSEdgeInsetsMake(10, 6, 10, 6);
   rail.wantsLayer = YES;
   rail.layer.backgroundColor = [NSColor colorWithWhite:0.15 alpha:1.0].CGColor;
+  rail.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
 
   self.toolButtons = [NSMutableArray array];
   NSArray* tools = @[
@@ -199,14 +206,14 @@
     @[@"arrow.up.and.down.and.arrow.left.and.right", @"Transformar (T)", @(CanvasToolTransform)],
   ];
   for (NSArray* item in tools) {
-    NSButton* b = [self toolButton:item[0] tip:item[1] tag:[item[2] integerValue]];
+    NSButton* b = [self toolButton:item[0] tip:L(item[1]) tag:[item[2] integerValue]];
     [rail addArrangedSubview:b];
     [self.toolButtons addObject:b];
   }
   NSView* railFiller = [NSView new];
   [railFiller setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationVertical];
   [rail addArrangedSubview:railFiller];
-  NSButton* fitButton = [self toolButton:@"arrow.up.left.and.arrow.down.right" tip:@"Ajustar (⌘0)" tag:-1];
+  NSButton* fitButton = [self toolButton:@"arrow.up.left.and.arrow.down.right" tip:L(@"Ajustar (⌘0)") tag:-1];
   fitButton.target = self;
   fitButton.action = @selector(fitToWindow:);
   [rail addArrangedSubview:fitButton];
@@ -222,11 +229,13 @@
   toolbar.edgeInsets = NSEdgeInsetsMake(8, 12, 8, 12);
   toolbar.wantsLayer = YES;
   toolbar.layer.backgroundColor = [NSColor colorWithWhite:0.12 alpha:1.0].CGColor;
+  toolbar.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
 
   self.colorWell = [[NSColorWell alloc] initWithFrame:NSMakeRect(0, 0, 40, 26)];
   self.colorWell.color = [NSColor colorWithSRGBRed:0.11 green:0.34 blue:0.84 alpha:1.0];
   self.colorWell.target = self;
   self.colorWell.action = @selector(colorChanged:);
+  self.colorWell.accessibilityLabel = @"Color";
   [toolbar addArrangedSubview:self.colorWell];
 
   NSSlider* quickSize = [self addSlider:@selector(quickSizeChanged:) min:0.5 max:400 value:18
@@ -234,15 +243,17 @@
   quickSize.toolTip = @"Tamaño";
 
   [toolbar addArrangedSubview:[NSView new]];
-  [toolbar addArrangedSubview:[self textButton:@"Nuevo" action:@selector(newCanvas:)]];
-  [toolbar addArrangedSubview:[self textButton:@"Exportar PNG" action:@selector(exportPNG:)]];
+  [toolbar addArrangedSubview:[self textButton:L(@"Nuevo") action:@selector(newCanvas:)]];
+  [toolbar addArrangedSubview:[self textButton:L(@"Exportar PNG") action:@selector(exportPNG:)]];
 
   self.canvas = [[CanvasView alloc] initWithFrame:NSMakeRect(0, 0, 800, 700)];
+  [self applyTheme:[NSUserDefaults.standardUserDefaults stringForKey:@"theme"] ?: @"system"];
   __weak AppDelegate* weakSelf = self;
   self.canvas.onStatus = ^(NSString* text) { weakSelf.status.stringValue = text; };
   self.canvas.onToolChanged = ^{ [weakSelf syncToolButtons]; [weakSelf syncControls]; };
   self.canvas.onBrushChanged = ^{ [weakSelf syncControls]; };
   self.canvas.onViewChanged = ^{ [weakSelf.navigator setNeedsDisplay:YES]; };
+  self.canvas.onHistoryChanged = ^{ [weakSelf reloadHistory]; };
   self.canvas.onColorPicked = ^(NSColor* color) {
     weakSelf.colorWell.color = color;
     [weakSelf.canvas setColor:color];
@@ -254,21 +265,22 @@
   statusBar.edgeInsets = NSEdgeInsetsMake(3, 10, 3, 10);
   statusBar.wantsLayer = YES;
   statusBar.layer.backgroundColor = [NSColor colorWithWhite:0.10 alpha:1.0].CGColor;
+  statusBar.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
 
-  self.status = [self label:@"listo" size:10 mono:YES];
+  self.status = [self label:L(@"listo") size:10 mono:YES];
   self.status.textColor = [NSColor colorWithWhite:0.7 alpha:1];
   [self.status setContentCompressionResistancePriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
   [statusBar addArrangedSubview:self.status];
   NSView* statusFiller = [NSView new];
   [statusFiller setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
   [statusBar addArrangedSubview:statusFiller];
-  [statusBar addArrangedSubview:[self textButton:@"−" action:@selector(zoomOut:)]];
-  self.zoomLabel = [self label:@"100 %" size:10 mono:YES];
+  [statusBar addArrangedSubview:[self textButton:L(@"−") action:@selector(zoomOut:)]];
+  self.zoomLabel = [self label:L(@"100 %") size:10 mono:YES];
   [statusBar addArrangedSubview:self.zoomLabel];
-  [statusBar addArrangedSubview:[self textButton:@"+" action:@selector(zoomIn:)]];
-  [statusBar addArrangedSubview:[self textButton:@"Ajustar" action:@selector(fitToWindow:)]];
-  [statusBar addArrangedSubview:[self textButton:@"100 %" action:@selector(actualSize:)]];
-  [statusBar addArrangedSubview:[self textButton:@"0°" action:@selector(resetRotation:)]];
+  [statusBar addArrangedSubview:[self textButton:L(@"+") action:@selector(zoomIn:)]];
+  [statusBar addArrangedSubview:[self textButton:L(@"Ajustar") action:@selector(fitToWindow:)]];
+  [statusBar addArrangedSubview:[self textButton:L(@"100 %") action:@selector(actualSize:)]];
+  [statusBar addArrangedSubview:[self textButton:L(@"0°") action:@selector(resetRotation:)]];
 
   [center addArrangedSubview:toolbar];
   [center addArrangedSubview:self.canvas];
@@ -279,6 +291,7 @@
 
   // Inspector.
   NSView* inspector = [self buildInspector];
+  self.inspectorView = inspector;
 
   NSStackView* columns = [[NSStackView alloc] init];
   columns.orientation = NSUserInterfaceLayoutOrientationHorizontal;
@@ -420,6 +433,7 @@
   NSButton* b = [NSButton buttonWithTitle:title target:self action:action];
   b.bezelStyle = NSBezelStyleRounded;
   b.controlSize = NSControlSizeSmall;
+  b.accessibilityLabel = title;
   return b;
 }
 
@@ -436,6 +450,7 @@
   b.buttonType = NSButtonTypeToggle;
   b.imagePosition = NSImageOnly;
   b.toolTip = tip;
+  b.accessibilityLabel = tip;
   b.translatesAutoresizingMaskIntoConstraints = NO;
   [b.widthAnchor constraintEqualToConstant:36].active = YES;
   [b.heightAnchor constraintEqualToConstant:32].active = YES;
@@ -445,6 +460,7 @@
 - (NSSlider*)addSlider:(SEL)action min:(double)min max:(double)max value:(double)value
                     to:(NSStackView*)stack width:(CGFloat)width key:(NSInteger)key {
   NSSlider* s = [NSSlider sliderWithValue:value minValue:min maxValue:max target:self action:action];
+  s.accessibilityLabel = [NSString stringWithFormat:@"%ld", (long)key];
   s.continuous = YES;
   if (width > 0) {
     s.translatesAutoresizingMaskIntoConstraints = NO;
@@ -477,13 +493,14 @@
   row.translatesAutoresizingMaskIntoConstraints = NO;
   [row.widthAnchor constraintEqualToConstant:228].active = YES;
 
-  NSTextField* l = [self label:title size:11 mono:NO];
+  NSTextField* l = [self label:L(title) size:11 mono:NO];
   l.translatesAutoresizingMaskIntoConstraints = NO;
   [l.widthAnchor constraintEqualToConstant:96].active = YES;
   [l setContentCompressionResistancePriority:999 forOrientation:NSLayoutConstraintOrientationHorizontal];
 
   NSSlider* s = [NSSlider sliderWithValue:value minValue:min maxValue:max target:self action:action];
   s.continuous = YES;
+  s.accessibilityLabel = L(title);
 
   NSTextField* v = [self label:[NSString stringWithFormat:@"%.2f", value] size:10 mono:YES];
   v.alignment = NSTextAlignmentRight;
@@ -505,6 +522,7 @@
   NSView* container = [[NSView alloc] init];
   container.wantsLayer = YES;
   container.layer.backgroundColor = [NSColor colorWithWhite:0.14 alpha:1.0].CGColor;
+  container.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
 
   NSScrollView* scroll = [[NSScrollView alloc] init];
   scroll.hasVerticalScroller = YES;
@@ -535,7 +553,7 @@
   ]];
   scroll.documentView = doc;
 
-  [stack addArrangedSubview:[self label:@"PINCEL" size:10 mono:YES]];
+  [stack addArrangedSubview:[self label:L(@"PINCEL") size:10 mono:YES]];
   NSPopUpButton* preset = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 220, 22) pullsDown:NO];
   preset.target = self;
   preset.action = @selector(brushPresetChanged:);
@@ -546,9 +564,9 @@
   NSStackView* presetRow = [[NSStackView alloc] init];
   presetRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
   presetRow.spacing = 6;
-  NSButton* savePreset = [self textButton:@"Guardar…" action:@selector(savePreset:)];
+  NSButton* savePreset = [self textButton:L(@"Guardar…") action:@selector(savePreset:)];
   savePreset.font = [NSFont systemFontOfSize:11];
-  NSButton* deletePreset = [self textButton:@"Eliminar" action:@selector(deletePreset:)];
+  NSButton* deletePreset = [self textButton:L(@"Eliminar") action:@selector(deletePreset:)];
   deletePreset.font = [NSFont systemFontOfSize:11];
   self.presetDelete = deletePreset;
   [presetRow addArrangedSubview:savePreset];
@@ -557,7 +575,7 @@
   [self reloadPresets];
   [self addSliderRow:@"Tamaño" action:@selector(sizeChanged:) min:0.5 max:400 value:18 key:0 to:stack];
   [self addSliderRow:@"Dureza" action:@selector(hardnessChanged:) min:0 max:1 value:0.55 key:1 to:stack];
-  [self addSliderRow:@"Opacidad" action:@selector(opacityChanged:) min:0.01 max:1 value:1 key:2 to:stack];
+  [self addSliderRow:L(@"Opacidad") action:@selector(opacityChanged:) min:0.01 max:1 value:1 key:2 to:stack];
   [self addSliderRow:@"Flujo" action:@selector(flowChanged:) min:0.02 max:1 value:1 key:3 to:stack];
   [self addSliderRow:@"Espaciado" action:@selector(spacingChanged:) min:0.01 max:1 value:0.10 key:4 to:stack];
   [self addSliderRow:@"Estabilizador" action:@selector(smoothingChanged:) min:0 max:0.95 value:0.35 key:5 to:stack];
@@ -574,24 +592,24 @@
   NSStackView* paperRow = [[NSStackView alloc] init];
   paperRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
   paperRow.spacing = 6;
-  NSButton* loadPaper = [self textButton:@"Cargar papel…" action:@selector(loadPaper:)];
+  NSButton* loadPaper = [self textButton:L(@"Cargar papel…") action:@selector(loadPaper:)];
   loadPaper.font = [NSFont systemFontOfSize:11];
-  NSButton* clearPaper = [self textButton:@"Quitar papel" action:@selector(clearPaper:)];
+  NSButton* clearPaper = [self textButton:L(@"Quitar papel") action:@selector(clearPaper:)];
   clearPaper.font = [NSFont systemFontOfSize:11];
   self.paperDelete = clearPaper;
   [paperRow addArrangedSubview:loadPaper];
   [paperRow addArrangedSubview:clearPaper];
   [stack addArrangedSubview:paperRow];
-  NSButton* follow = [NSButton checkboxWithTitle:@"El ángulo sigue el trazo"
+  NSButton* follow = [NSButton checkboxWithTitle:L(@"El ángulo sigue el trazo")
                                           target:self
                                           action:@selector(angleFollowChanged:)];
   follow.font = [NSFont systemFontOfSize:11];
   self.followButton = follow;
   [stack addArrangedSubview:follow];
 
-  [stack addArrangedSubview:[self label:@"DINÁMICA" size:10 mono:YES]];
+  [stack addArrangedSubview:[self label:L(@"DINÁMICA") size:10 mono:YES]];
   NSSegmentedControl* curvePick =
-      [NSSegmentedControl segmentedControlWithLabels:@[ @"Tamaño", @"Opacidad", @"Flujo" ]
+      [NSSegmentedControl segmentedControlWithLabels:@[ L(@"Tamaño"), L(@"Opacidad"), L(@"Flujo") ]
                                         trackingMode:NSSegmentSwitchTrackingSelectOne
                                               target:self
                                               action:@selector(curvePicked:)];
@@ -611,12 +629,12 @@
   [stack addArrangedSubview:editor];
 
   NSTextField* curveHint =
-      [NSTextField labelWithString:@"Arrastra los puntos · doble clic añade · ⌥ clic quita"];
+      [NSTextField labelWithString:L(@"Arrastra los puntos · doble clic añade · ⌥ clic quita")];
   curveHint.font = [NSFont systemFontOfSize:9];
   curveHint.textColor = [NSColor secondaryLabelColor];
   [stack addArrangedSubview:curveHint];
 
-  NSButton* curveReset = [self textButton:@"Restablecer curva" action:@selector(curveReset:)];
+  NSButton* curveReset = [self textButton:L(@"Restablecer curva") action:@selector(curveReset:)];
   curveReset.font = [NSFont systemFontOfSize:11];
   [stack addArrangedSubview:curveReset];
 
@@ -626,7 +644,7 @@
   [sepFill.heightAnchor constraintEqualToConstant:1].active = YES;
   [sepFill.widthAnchor constraintEqualToConstant:228].active = YES;
   [stack addArrangedSubview:sepFill];
-  [stack addArrangedSubview:[self label:@"RELLENO" size:10 mono:YES]];
+  [stack addArrangedSubview:[self label:L(@"RELLENO") size:10 mono:YES]];
   [self addSliderRow:@"Tolerancia" action:@selector(fillToleranceChanged:) min:0 max:1 value:0.12 key:13 to:stack];
 
   NSBox* sep1 = [NSBox new];
@@ -635,7 +653,7 @@
   [sep1.heightAnchor constraintEqualToConstant:1].active = YES;
   [sep1.widthAnchor constraintEqualToConstant:228].active = YES;
   [stack addArrangedSubview:sep1];
-  [stack addArrangedSubview:[self label:@"LIENZO" size:10 mono:YES]];
+  [stack addArrangedSubview:[self label:L(@"LIENZO") size:10 mono:YES]];
   NSStackView* sizeRow = [[NSStackView alloc] init];
   sizeRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
   sizeRow.spacing = 6;
@@ -648,14 +666,14 @@
     [f.widthAnchor constraintEqualToConstant:64].active = YES;
   }
   [sizeRow addArrangedSubview:wField];
-  [sizeRow addArrangedSubview:[self label:@"×" size:11 mono:NO]];
+  [sizeRow addArrangedSubview:[self label:L(@"×") size:11 mono:NO]];
   [sizeRow addArrangedSubview:hField];
   [stack addArrangedSubview:sizeRow];
   NSStackView* canvasRow = [[NSStackView alloc] init];
   canvasRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
   canvasRow.spacing = 6;
-  [canvasRow addArrangedSubview:[self textButton:@"Redimensionar" action:@selector(resizeCanvas:)]];
-  [canvasRow addArrangedSubview:[self textButton:@"Nuevo" action:@selector(newCanvas:)]];
+  [canvasRow addArrangedSubview:[self textButton:L(@"Redimensionar") action:@selector(resizeCanvas:)]];
+  [canvasRow addArrangedSubview:[self textButton:L(@"Nuevo") action:@selector(newCanvas:)]];
   [stack addArrangedSubview:canvasRow];
 
   NSBox* sep2 = [NSBox new];
@@ -664,7 +682,31 @@
   [sep2.heightAnchor constraintEqualToConstant:1].active = YES;
   [sep2.widthAnchor constraintEqualToConstant:228].active = YES;
   [stack addArrangedSubview:sep2];
-  [stack addArrangedSubview:[self label:@"FILTROS" size:10 mono:YES]];
+  [stack addArrangedSubview:[self label:L(@"HISTORIAL") size:10 mono:YES]];
+  NSScrollView* historyScroll = [[NSScrollView alloc] init];
+  historyScroll.hasVerticalScroller = YES;
+  historyScroll.drawsBackground = NO;
+  historyScroll.translatesAutoresizingMaskIntoConstraints = NO;
+  [historyScroll.heightAnchor constraintEqualToConstant:110].active = YES;
+  [historyScroll.widthAnchor constraintEqualToConstant:220].active = YES;
+  self.historyStack = [[NSStackView alloc] init];
+  self.historyStack.orientation = NSUserInterfaceLayoutOrientationVertical;
+  self.historyStack.alignment = NSLayoutAttributeLeading;
+  self.historyStack.spacing = 1;
+  self.historyStack.translatesAutoresizingMaskIntoConstraints = NO;
+  NSScrollView* docScroll = historyScroll;
+  docScroll.documentView = self.historyStack;
+  [self.historyStack.widthAnchor constraintEqualToConstant:212].active = YES;
+  [stack addArrangedSubview:historyScroll];
+
+  NSBox* sepH = [NSBox new];
+  sepH.title = @"";
+  sepH.translatesAutoresizingMaskIntoConstraints = NO;
+  [sepH.heightAnchor constraintEqualToConstant:1].active = YES;
+  [sepH.widthAnchor constraintEqualToConstant:228].active = YES;
+  [stack addArrangedSubview:sepH];
+
+  [stack addArrangedSubview:[self label:L(@"FILTROS") size:10 mono:YES]];
   NSPopUpButton* filterPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 220, 22)
                                                           pullsDown:NO];
   [filterPopup addItemsWithTitles:@[ @"Desenfoque", @"Enfocar", @"Ruido", @"Umbral", @"Niveles",
@@ -678,7 +720,7 @@
   NSStackView* faRow = [[NSStackView alloc] init];
   faRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
   faRow.spacing = 6;
-  self.filterALabel = [self label:@"Radio" size:11 mono:NO];
+  self.filterALabel = [self label:L(@"Radio") size:11 mono:NO];
   [faRow addArrangedSubview:self.filterALabel];
   NSSlider* fa = [NSSlider sliderWithValue:3 minValue:1 maxValue:40 target:self
                                     action:@selector(filterAChanged:)];
@@ -691,7 +733,7 @@
   NSStackView* fbRow = [[NSStackView alloc] init];
   fbRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
   fbRow.spacing = 6;
-  self.filterBLabel = [self label:@"Intensidad" size:11 mono:NO];
+  self.filterBLabel = [self label:L(@"Intensidad") size:11 mono:NO];
   [fbRow addArrangedSubview:self.filterBLabel];
   NSSlider* fb = [NSSlider sliderWithValue:0.8 minValue:0 maxValue:2 target:self
                                     action:@selector(filterBChanged:)];
@@ -700,7 +742,7 @@
   [fbRow addArrangedSubview:fb];
   self.filterBSlider = fb;
   [stack addArrangedSubview:fbRow];
-  [stack addArrangedSubview:[self textButton:@"Aplicar filtro" action:@selector(applyFilterAction:)]];
+  [stack addArrangedSubview:[self textButton:L(@"Aplicar filtro") action:@selector(applyFilterAction:)]];
 
   NSBox* sepFilter = [NSBox new];
   sepFilter.title = @"";
@@ -709,7 +751,7 @@
   [sepFilter.widthAnchor constraintEqualToConstant:228].active = YES;
   [stack addArrangedSubview:sepFilter];
 
-  [stack addArrangedSubview:[self label:@"SELECCIÓN" size:10 mono:YES]];
+  [stack addArrangedSubview:[self label:L(@"SELECCIÓN") size:10 mono:YES]];
   NSPopUpButton* modePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 220, 22)
                                                        pullsDown:NO];
   [modePopup addItemsWithTitles:@[ @"Reemplazar", @"Añadir", @"Restar", @"Intersección" ]];
@@ -722,7 +764,7 @@
   NSStackView* tolRow = [[NSStackView alloc] init];
   tolRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
   tolRow.spacing = 6;
-  [tolRow addArrangedSubview:[self label:@"Tolerancia" size:11 mono:NO]];
+  [tolRow addArrangedSubview:[self label:L(@"Tolerancia") size:11 mono:NO]];
   NSSlider* tol = [NSSlider sliderWithValue:12 minValue:0 maxValue:100 target:self
                                      action:@selector(wandToleranceChanged:)];
   tol.continuous = YES;
@@ -735,33 +777,33 @@
   NSStackView* selRow1 = [[NSStackView alloc] init];
   selRow1.orientation = NSUserInterfaceLayoutOrientationHorizontal;
   selRow1.spacing = 4;
-  [selRow1 addArrangedSubview:[self textButton:@"Todo" action:@selector(selectAllAction:)]];
-  [selRow1 addArrangedSubview:[self textButton:@"Nada" action:@selector(deselectAction:)]];
-  [selRow1 addArrangedSubview:[self textButton:@"Invertir" action:@selector(invertSelectionAction:)]];
+  [selRow1 addArrangedSubview:[self textButton:L(@"Todo") action:@selector(selectAllAction:)]];
+  [selRow1 addArrangedSubview:[self textButton:L(@"Nada") action:@selector(deselectAction:)]];
+  [selRow1 addArrangedSubview:[self textButton:L(@"Invertir") action:@selector(invertSelectionAction:)]];
   [stack addArrangedSubview:selRow1];
   NSStackView* selRow2 = [[NSStackView alloc] init];
   selRow2.orientation = NSUserInterfaceLayoutOrientationHorizontal;
   selRow2.spacing = 4;
-  [selRow2 addArrangedSubview:[self textButton:@"Contraer" action:@selector(contractSelectionAction:)]];
-  [selRow2 addArrangedSubview:[self textButton:@"Recortar" action:@selector(cropSelectionAction:)]];
+  [selRow2 addArrangedSubview:[self textButton:L(@"Contraer") action:@selector(contractSelectionAction:)]];
+  [selRow2 addArrangedSubview:[self textButton:L(@"Recortar") action:@selector(cropSelectionAction:)]];
   [stack addArrangedSubview:selRow2];
 
   NSStackView* selRow3 = [[NSStackView alloc] init];
   selRow3.orientation = NSUserInterfaceLayoutOrientationHorizontal;
   selRow3.spacing = 4;
-  [selRow3 addArrangedSubview:[self textButton:@"Transformar" action:@selector(transformAction:)]];
-  [selRow3 addArrangedSubview:[self textButton:@"⇄" action:@selector(flipHAction:)]];
-  [selRow3 addArrangedSubview:[self textButton:@"⇅" action:@selector(flipVAction:)]];
-  [selRow3 addArrangedSubview:[self textButton:@"⟲" action:@selector(rotateLeftAction:)]];
-  [selRow3 addArrangedSubview:[self textButton:@"⟳" action:@selector(rotateRightAction:)]];
+  [selRow3 addArrangedSubview:[self textButton:L(@"Transformar") action:@selector(transformAction:)]];
+  [selRow3 addArrangedSubview:[self textButton:L(@"⇄") action:@selector(flipHAction:)]];
+  [selRow3 addArrangedSubview:[self textButton:L(@"⇅") action:@selector(flipVAction:)]];
+  [selRow3 addArrangedSubview:[self textButton:L(@"⟲") action:@selector(rotateLeftAction:)]];
+  [selRow3 addArrangedSubview:[self textButton:L(@"⟳") action:@selector(rotateRightAction:)]];
   [stack addArrangedSubview:selRow3];
   NSStackView* selRow4 = [[NSStackView alloc] init];
   selRow4.orientation = NSUserInterfaceLayoutOrientationHorizontal;
   selRow4.spacing = 4;
-  [selRow4 addArrangedSubview:[self textButton:@"½" action:@selector(scaleHalfAction:)]];
-  [selRow4 addArrangedSubview:[self textButton:@"2×" action:@selector(scaleDoubleAction:)]];
-  [selRow4 addArrangedSubview:[self textButton:@"Aplicar" action:@selector(commitTransformAction:)]];
-  [selRow4 addArrangedSubview:[self textButton:@"Cancelar" action:@selector(cancelTransformAction:)]];
+  [selRow4 addArrangedSubview:[self textButton:L(@"½") action:@selector(scaleHalfAction:)]];
+  [selRow4 addArrangedSubview:[self textButton:L(@"2×") action:@selector(scaleDoubleAction:)]];
+  [selRow4 addArrangedSubview:[self textButton:L(@"Aplicar") action:@selector(commitTransformAction:)]];
+  [selRow4 addArrangedSubview:[self textButton:L(@"Cancelar") action:@selector(cancelTransformAction:)]];
   [stack addArrangedSubview:selRow4];
 
   NSBox* sepSel = [NSBox new];
@@ -771,7 +813,7 @@
   [sepSel.widthAnchor constraintEqualToConstant:228].active = YES;
   [stack addArrangedSubview:sepSel];
 
-  [stack addArrangedSubview:[self label:@"CAPAS" size:10 mono:YES]];
+  [stack addArrangedSubview:[self label:L(@"CAPAS") size:10 mono:YES]];
   [stack addArrangedSubview:[self buildLayerPanel]];
 
   NSBox* sep3 = [NSBox new];
@@ -780,7 +822,7 @@
   [sep3.heightAnchor constraintEqualToConstant:1].active = YES;
   [sep3.widthAnchor constraintEqualToConstant:228].active = YES;
   [stack addArrangedSubview:sep3];
-  [stack addArrangedSubview:[self label:@"NAVEGADOR" size:10 mono:YES]];
+  [stack addArrangedSubview:[self label:L(@"NAVEGADOR") size:10 mono:YES]];
   self.navigator = [[NavigatorView alloc] initWithFrame:NSMakeRect(0, 0, 240, 170)];
   self.navigator.canvas = self.canvas;
   self.navigator.translatesAutoresizingMaskIntoConstraints = NO;
@@ -801,11 +843,11 @@
   NSStackView* actions = [[NSStackView alloc] init];
   actions.orientation = NSUserInterfaceLayoutOrientationHorizontal;
   actions.spacing = 4;
-  [actions addArrangedSubview:[self textButton:@"+" action:@selector(addLayer:)]];
-  [actions addArrangedSubview:[self textButton:@"⧉" action:@selector(duplicateLayer:)]];
-  [actions addArrangedSubview:[self textButton:@"−" action:@selector(deleteLayer:)]];
-  [actions addArrangedSubview:[self textButton:@"↑" action:@selector(raiseLayer:)]];
-  [actions addArrangedSubview:[self textButton:@"↓" action:@selector(lowerLayer:)]];
+  [actions addArrangedSubview:[self textButton:L(@"+") action:@selector(addLayer:)]];
+  [actions addArrangedSubview:[self textButton:L(@"⧉") action:@selector(duplicateLayer:)]];
+  [actions addArrangedSubview:[self textButton:L(@"−") action:@selector(deleteLayer:)]];
+  [actions addArrangedSubview:[self textButton:L(@"↑") action:@selector(raiseLayer:)]];
+  [actions addArrangedSubview:[self textButton:L(@"↓") action:@selector(lowerLayer:)]];
   [panel addArrangedSubview:actions];
 
   NSScrollView* scroll = [[NSScrollView alloc] init];
@@ -970,58 +1012,61 @@
   NSMenuItem* appItem = [NSMenuItem new];
   [main addItem:appItem];
   NSMenu* appMenu = [NSMenu new];
-  [appMenu addItemWithTitle:@"Acerca de" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+  [appMenu addItemWithTitle:L(@"Acerca de") action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
   [appMenu addItem:[NSMenuItem separatorItem]];
-  [appMenu addItemWithTitle:@"Salir" action:@selector(terminate:) keyEquivalent:@"q"];
+  [appMenu insertItemWithTitle:L(@"Preferencias…") action:@selector(showPreferences:)
+                keyEquivalent:@"," atIndex:1];
+  [appMenu addItem:[NSMenuItem separatorItem]];
+  [appMenu addItemWithTitle:L(@"Salir") action:@selector(terminate:) keyEquivalent:@"q"];
   appItem.submenu = appMenu;
 
   NSMenuItem* fileItem = [NSMenuItem new];
   [main addItem:fileItem];
   NSMenu* fileMenu = [NSMenu new];
-  [fileMenu addItemWithTitle:@"Nuevo lienzo…" action:@selector(newCanvas:) keyEquivalent:@"n"];
+  [fileMenu addItemWithTitle:L(@"Nuevo lienzo…") action:@selector(newCanvas:) keyEquivalent:@"n"];
   fileMenu.itemArray.lastObject.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
   [fileMenu addItem:[NSMenuItem separatorItem]];
-  [fileMenu addItemWithTitle:@"Abrir .crea…" action:@selector(openDocument:) keyEquivalent:@"o"];
-  [fileMenu addItemWithTitle:@"Guardar .crea…" action:@selector(saveDocument:) keyEquivalent:@"s"];
-  [fileMenu addItemWithTitle:@"Exportar PNG…" action:@selector(exportPNG:) keyEquivalent:@"e"];
+  [fileMenu addItemWithTitle:L(@"Abrir .crea…") action:@selector(openDocument:) keyEquivalent:@"o"];
+  [fileMenu addItemWithTitle:L(@"Guardar .crea…") action:@selector(saveDocument:) keyEquivalent:@"s"];
+  [fileMenu addItemWithTitle:L(@"Exportar PNG…") action:@selector(exportPNG:) keyEquivalent:@"e"];
   fileMenu.itemArray.lastObject.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
   fileItem.submenu = fileMenu;
 
   NSMenuItem* editItem = [NSMenuItem new];
   [main addItem:editItem];
   NSMenu* editMenu = [NSMenu new];
-  [editMenu addItemWithTitle:@"Deshacer" action:@selector(undo:) keyEquivalent:@"z"];
-  NSMenuItem* redo = [editMenu addItemWithTitle:@"Rehacer" action:@selector(redo:) keyEquivalent:@"z"];
+  [editMenu addItemWithTitle:L(@"Deshacer") action:@selector(undo:) keyEquivalent:@"z"];
+  NSMenuItem* redo = [editMenu addItemWithTitle:L(@"Rehacer") action:@selector(redo:) keyEquivalent:@"z"];
   redo.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
   [editMenu addItem:[NSMenuItem separatorItem]];
-  [editMenu addItemWithTitle:@"Limpiar lienzo" action:@selector(clearCanvas:) keyEquivalent:@""];
+  [editMenu addItemWithTitle:L(@"Limpiar lienzo") action:@selector(clearCanvas:) keyEquivalent:@""];
   editItem.submenu = editMenu;
 
   NSMenuItem* layerItem = [NSMenuItem new];
   [main addItem:layerItem];
   NSMenu* layerMenu = [NSMenu new];
-  [layerMenu addItemWithTitle:@"Nueva capa" action:@selector(addLayer:) keyEquivalent:@"N"];
+  [layerMenu addItemWithTitle:L(@"Nueva capa") action:@selector(addLayer:) keyEquivalent:@"N"];
   layerMenu.itemArray.lastObject.keyEquivalentModifierMask =
       NSEventModifierFlagCommand | NSEventModifierFlagShift;
-  [layerMenu addItemWithTitle:@"Duplicar capa" action:@selector(duplicateLayer:) keyEquivalent:@"D"];
+  [layerMenu addItemWithTitle:L(@"Duplicar capa") action:@selector(duplicateLayer:) keyEquivalent:@"D"];
   layerMenu.itemArray.lastObject.keyEquivalentModifierMask =
       NSEventModifierFlagCommand | NSEventModifierFlagShift;
-  [layerMenu addItemWithTitle:@"Borrar capa" action:@selector(deleteLayer:) keyEquivalent:@""];
+  [layerMenu addItemWithTitle:L(@"Borrar capa") action:@selector(deleteLayer:) keyEquivalent:@""];
   [layerMenu addItem:[NSMenuItem separatorItem]];
-  [layerMenu addItemWithTitle:@"Subir capa" action:@selector(raiseLayer:) keyEquivalent:@""];
-  [layerMenu addItemWithTitle:@"Bajar capa" action:@selector(lowerLayer:) keyEquivalent:@""];
+  [layerMenu addItemWithTitle:L(@"Subir capa") action:@selector(raiseLayer:) keyEquivalent:@""];
+  [layerMenu addItemWithTitle:L(@"Bajar capa") action:@selector(lowerLayer:) keyEquivalent:@""];
   [layerMenu addItem:[NSMenuItem separatorItem]];
-  [layerMenu addItemWithTitle:@"Máscara de capa" action:@selector(toggleActiveLayerMask:) keyEquivalent:@""];
+  [layerMenu addItemWithTitle:L(@"Máscara de capa") action:@selector(toggleActiveLayerMask:) keyEquivalent:@""];
 
   NSMenu* blendMenu = [NSMenu new];
   NSArray* blendNames = @[@"Normal", @"Multiplicar", @"Trama", @"Borrar", @"Escala de grises"];
   for (NSUInteger i = 0; i < blendNames.count; ++i) {
-    NSMenuItem* item = [blendMenu addItemWithTitle:blendNames[i]
+    NSMenuItem* item = [blendMenu addItemWithTitle:L(blendNames[i])
                                            action:@selector(setActiveBlend:)
                                     keyEquivalent:@""];
     item.tag = (NSInteger)i;
   }
-  NSMenuItem* blendItem = [layerMenu addItemWithTitle:@"Modo de mezcla"
+  NSMenuItem* blendItem = [layerMenu addItemWithTitle:L(@"Modo de mezcla")
                                                action:nil
                                         keyEquivalent:@""];
   blendItem.submenu = blendMenu;
@@ -1030,27 +1075,62 @@
   NSMenuItem* viewItem = [NSMenuItem new];
   [main addItem:viewItem];
   NSMenu* viewMenu = [NSMenu new];
-  [viewMenu addItemWithTitle:@"Ajustar a ventana" action:@selector(fitToWindow:) keyEquivalent:@"0"];
-  [viewMenu addItemWithTitle:@"Tamaño real" action:@selector(actualSize:) keyEquivalent:@"1"];
+  [viewMenu addItemWithTitle:L(@"Ajustar a ventana") action:@selector(fitToWindow:) keyEquivalent:@"0"];
+  [viewMenu addItemWithTitle:L(@"Tamaño real") action:@selector(actualSize:) keyEquivalent:@"1"];
   [viewMenu addItem:[NSMenuItem separatorItem]];
-  [viewMenu addItemWithTitle:@"Acercar" action:@selector(zoomIn:) keyEquivalent:@"="];
-  [viewMenu addItemWithTitle:@"Alejar" action:@selector(zoomOut:) keyEquivalent:@"-"];
+  [viewMenu addItemWithTitle:L(@"Acercar") action:@selector(zoomIn:) keyEquivalent:@"="];
+  [viewMenu addItemWithTitle:L(@"Alejar") action:@selector(zoomOut:) keyEquivalent:@"-"];
   [viewMenu addItem:[NSMenuItem separatorItem]];
-  [viewMenu addItemWithTitle:@"Rotar +15°" action:@selector(rotateCW:) keyEquivalent:@"."];
-  [viewMenu addItemWithTitle:@"Rotar −15°" action:@selector(rotateCCW:) keyEquivalent:@","];
-  [viewMenu addItemWithTitle:@"Restablecer rotación" action:@selector(resetRotation:) keyEquivalent:@""];
+  [viewMenu addItemWithTitle:L(@"Rotar +15°") action:@selector(rotateCW:) keyEquivalent:@"."];
+  [viewMenu addItemWithTitle:L(@"Rotar −15°") action:@selector(rotateCCW:) keyEquivalent:@","];
+  [viewMenu addItemWithTitle:L(@"Restablecer rotación") action:@selector(resetRotation:) keyEquivalent:@""];
   viewItem.submenu = viewMenu;
 
   NSMenuItem* toolItem = [NSMenuItem new];
   [main addItem:toolItem];
   NSMenu* toolMenu = [NSMenu new];
   NSArray* names = @[ @"Pincel", @"Lápiz", @"Borrador", @"Relleno", @"Línea", @"Rectángulo",
-                      @"Elipse", @"Cuentagotas", @"Mano" ];
+                      @"Elipse", @"Cuentagotas", @"Mano", @"Marco", @"Lazo", @"Varita",
+                      @"Transformar" ];
   for (NSUInteger i = 0; i < names.count; ++i) {
-    NSMenuItem* item = [toolMenu addItemWithTitle:names[i] action:@selector(toolSelected:) keyEquivalent:@""];
+    NSMenuItem* item = [toolMenu addItemWithTitle:L(names[i]) action:@selector(toolSelected:) keyEquivalent:@""];
     item.tag = (NSInteger)i;
   }
   toolItem.submenu = toolMenu;
+
+  NSMenuItem* selectItem = [NSMenuItem new];
+  [main addItem:selectItem];
+  NSMenu* selectMenu = [NSMenu new];
+  [selectMenu addItemWithTitle:L(@"Seleccionar todo") action:@selector(selectAllAction:) keyEquivalent:@"a"];
+  [selectMenu addItemWithTitle:L(@"Deseleccionar") action:@selector(deselectAction:) keyEquivalent:@"d"];
+  [selectMenu addItemWithTitle:L(@"Invertir selección") action:@selector(invertSelectionAction:) keyEquivalent:@"i"];
+  selectMenu.itemArray.lastObject.keyEquivalentModifierMask =
+      NSEventModifierFlagCommand | NSEventModifierFlagShift;
+  [selectMenu addItemWithTitle:L(@"Contraer") action:@selector(contractSelectionAction:) keyEquivalent:@""];
+  [selectMenu addItem:[NSMenuItem separatorItem]];
+  [selectMenu addItemWithTitle:L(@"Recortar a la selección") action:@selector(cropSelectionAction:) keyEquivalent:@"k"];
+  [selectMenu addItemWithTitle:L(@"Transformar") action:@selector(transformAction:) keyEquivalent:@""];
+  selectItem.submenu = selectMenu;
+
+  NSMenuItem* filterItem = [NSMenuItem new];
+  [main addItem:filterItem];
+  NSMenu* filterMenu = [NSMenu new];
+  NSArray* filterNames = @[ @"Desenfoque", @"Enfocar", @"Ruido", @"Umbral", @"Niveles",
+                            @"Tono/saturación", @"Sepia", @"Pixelar" ];
+  for (NSUInteger i = 0; i < filterNames.count; ++i) {
+    NSMenuItem* item = [filterMenu addItemWithTitle:L(filterNames[i])
+                                            action:@selector(filterMenuAction:)
+                                     keyEquivalent:@""];
+    item.tag = (NSInteger)i;
+  }
+  filterItem.submenu = filterMenu;
+
+  NSMenuItem* helpItem = [NSMenuItem new];
+  [main addItem:helpItem];
+  NSMenu* helpMenu = [NSMenu new];
+  [helpMenu addItemWithTitle:L(@"Atajos y gestos") action:@selector(showHelp:) keyEquivalent:@"?"];
+  helpMenu.itemArray.lastObject.keyEquivalentModifierMask = NSEventModifierFlagCommand;
+  helpItem.submenu = helpMenu;
 
   NSApp.mainMenu = main;
 }
@@ -1122,6 +1202,135 @@
 - (void)deselectAction:(id)sender { [self.canvas deselect]; }
 - (void)invertSelectionAction:(id)sender { [self.canvas invertSelection]; }
 - (void)contractSelectionAction:(id)sender { [self.canvas contractSelection]; }
+
+- (void)reloadHistory {
+  for (NSView* v in self.historyStack.arrangedSubviews) [self.historyStack removeArrangedSubview:v];
+  for (NSView* v in self.historyStack.subviews) [v removeFromSuperview];
+  NSInteger total = [self.canvas historyCount];
+  NSInteger redo = [self.canvas redoCount];
+  NSInteger from = MAX(0, total - 40);
+  NSButton* start = [self textButton:L(@"· inicio") action:@selector(jumpHistory:)];
+  start.tag = 0;
+  start.font = [NSFont systemFontOfSize:10];
+  [self.historyStack addArrangedSubview:start];
+  for (NSInteger i = from; i < total; ++i) {
+    NSString* title = [NSString stringWithFormat:@"%ld  %@", (long)i + 1,
+                                                 [self.canvas historyTitleAtIndex:i]];
+    NSButton* b = [self textButton:title action:@selector(jumpHistory:)];
+    b.tag = i + 1;
+    b.font = [NSFont systemFontOfSize:10];
+    b.alignment = NSTextAlignmentLeft;
+    [b.widthAnchor constraintEqualToConstant:210].active = YES;
+    [self.historyStack addArrangedSubview:b];
+  }
+  for (NSInteger i = redo - 1; i >= 0 && i >= redo - 20; --i) {
+    NSString* title = [NSString stringWithFormat:@"+ %ld  %@", (long)(total + redo - i),
+                                                 [self.canvas redoTitleAtIndex:i]];
+    NSButton* b = [self textButton:title action:@selector(jumpHistory:)];
+    b.tag = total;
+    b.font = [NSFont systemFontOfSize:10];
+    b.alignment = NSTextAlignmentLeft;
+    b.contentTintColor = [NSColor tertiaryLabelColor];
+    [b.widthAnchor constraintEqualToConstant:210].active = YES;
+    [self.historyStack addArrangedSubview:b];
+  }
+}
+
+- (void)jumpHistory:(NSButton*)sender {
+  [self.canvas jumpToHistory:sender.tag];
+  [self reloadHistory];
+  [self reloadLayers];
+}
+
+- (void)filterMenuAction:(NSMenuItem*)sender {
+  [self.filterPopup selectItemAtIndex:sender.tag];
+  self.lastFilterKind = -1;
+  [self syncFilterControls];
+  [self applyFilterAction:sender];
+}
+
+- (void)applyTheme:(NSString*)theme {
+  NSString* name = [theme isEqualToString:@"light"] ? @"NSAppearanceNameAqua"
+                 : [theme isEqualToString:@"dark"] ? @"NSAppearanceNameDarkAqua"
+                                                   : nil;
+  self.window.appearance = name ? [NSAppearance appearanceNamed:name] : nil;
+  [self.canvas setNeedsDisplay:YES];
+}
+
+- (void)prefsLanguageChanged:(NSPopUpButton*)sender {
+  NSString* code = sender.selectedTag == 1 ? @"en" : @"es";
+  [NSUserDefaults.standardUserDefaults setObject:code forKey:@"language"];
+  LSetLanguage(code);
+  [self buildMenu];
+  [self rebuildInspector];
+  [self syncControls];
+}
+
+- (void)prefsThemeChanged:(NSPopUpButton*)sender {
+  NSString* theme = sender.selectedTag == 1 ? @"light" : sender.selectedTag == 2 ? @"dark" : @"system";
+  [NSUserDefaults.standardUserDefaults setObject:theme forKey:@"theme"];
+  [self applyTheme:theme];
+}
+
+- (void)rebuildInspector {
+  if (!self.inspectorView.superview) return;
+  NSView* fresh = [self buildInspector];
+  NSStackView* columns = (NSStackView*)self.inspectorView.superview;
+  [self.inspectorView removeFromSuperview];
+  [columns addArrangedSubview:fresh];
+  self.inspectorView = fresh;
+  [self reloadHistory];
+  [self reloadPresets];
+  [self reloadLayers];
+}
+
+- (void)showPreferences:(id)sender {
+  NSWindow* w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 340, 150)
+                                            styleMask:NSWindowStyleMaskTitled |
+                                                      NSWindowStyleMaskClosable
+                                              backing:NSBackingStoreBuffered
+                                                defer:NO];
+  w.title = L(@"Preferencias…");
+  NSView* content = w.contentView;
+
+  NSTextField* langLabel = [NSTextField labelWithString:L(@"Idioma")];
+  langLabel.frame = NSMakeRect(20, 96, 100, 20);
+  [content addSubview:langLabel];
+  NSPopUpButton* lang = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(130, 92, 180, 26)];
+  [lang addItemsWithTitles:@[ @"Español", @"English" ]];
+  NSString* current = [NSUserDefaults.standardUserDefaults stringForKey:@"language"] ?: @"es";
+  [lang selectItemWithTag:[current isEqualToString:@"en"] ? 1 : 0];
+  lang.target = self;
+  lang.action = @selector(prefsLanguageChanged:);
+  [content addSubview:lang];
+
+  NSTextField* themeLabel = [NSTextField labelWithString:L(@"Tema")];
+  themeLabel.frame = NSMakeRect(20, 56, 100, 20);
+  [content addSubview:themeLabel];
+  NSPopUpButton* theme = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(130, 52, 180, 26)];
+  [theme addItemsWithTitles:@[ @"Sistema", @"Claro", @"Oscuro" ]];
+  NSString* currentTheme = [NSUserDefaults.standardUserDefaults stringForKey:@"theme"] ?: @"system";
+  [theme selectItemWithTag:[currentTheme isEqualToString:@"light"] ? 1
+                          : [currentTheme isEqualToString:@"dark"] ? 2
+                                                                  : 0];
+  theme.target = self;
+  theme.action = @selector(prefsThemeChanged:);
+  [content addSubview:theme];
+
+  [self.window beginSheet:w completionHandler:nil];
+}
+
+- (void)showHelp:(id)sender {
+  NSAlert* alert = [[NSAlert alloc] init];
+  alert.messageText = @"Atajos y gestos";
+  alert.informativeText =
+      @"B pincel · N lápiz · E borrador · G relleno · L línea · R rectángulo · O elipse\n"
+       "I cuentagotas · H mano · M marco · Q lazo · W varita · T transformar\n"
+       "⌘Z/⌘⇧Z deshacer y rehacer · ⌘A/⌘D seleccionar y deseleccionar\n"
+       "⇧⌘I invertir · ⌘K recortar · ⌘S guardar · ⌘O abrir · ⇧⌘E exportar\n"
+       "⌥ o espacio + arrastrar mueve · rueda o pellizco zoom · ⌘0 ajustar";
+  [alert runModal];
+}
 
 - (void)transformAction:(id)sender {
   if (!self.canvas.hasSelection) {

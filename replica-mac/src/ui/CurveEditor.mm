@@ -1,4 +1,5 @@
 #import "CurveEditor.h"
+#import "Localize.h"
 
 #include <cmath>
 
@@ -169,14 +170,14 @@ CGFloat clamp01(CGFloat v) { return MAX(0.0, MIN(1.0, v)); }
     NSFontAttributeName : [NSFont systemFontOfSize:8 weight:NSFontWeightMedium],
     NSForegroundColorAttributeName : [NSColor colorWithWhite:0.48 alpha:1.0]
   };
-  [@"SALIDA" drawAtPoint:NSMakePoint(2, 2) withAttributes:axisAttr];
+  [L(@"SALIDA") drawAtPoint:NSMakePoint(2, 2) withAttributes:axisAttr];
   [@"1" drawAtPoint:NSMakePoint(NSMinX(r) - 10, NSMinY(r) - 4) withAttributes:axisAttr];
   [@"0" drawAtPoint:NSMakePoint(NSMinX(r) - 10, NSMaxY(r) - 6) withAttributes:axisAttr];
   NSDictionary* xAttr = @{
     NSFontAttributeName : [NSFont systemFontOfSize:8 weight:NSFontWeightMedium],
     NSForegroundColorAttributeName : [NSColor colorWithWhite:0.48 alpha:1.0]
   };
-  [@"PRESIÓN →" drawAtPoint:NSMakePoint(NSMidX(r) - 24, NSMaxY(r) + 2) withAttributes:xAttr];
+  [L(@"PRESIÓN") drawAtPoint:NSMakePoint(NSMidX(r) - 24, NSMaxY(r) + 2) withAttributes:xAttr];
 
   // Curva suave.
   NSBezierPath* line = [NSBezierPath bezierPath];

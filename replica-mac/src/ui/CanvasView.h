@@ -35,6 +35,7 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 @property(nonatomic, copy) void (^onViewChanged)(void);
 @property(nonatomic, copy) void (^onColorPicked)(NSColor* color);
 @property(nonatomic, copy) void (^onSelectionChanged)(void);
+@property(nonatomic, copy) void (^onHistoryChanged)(void);
 
 // Pincel activo.
 @property(nonatomic, readonly) CGFloat brushRadius;
@@ -148,6 +149,13 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 - (void)rotateSelection:(int)degrees;
 - (void)scaleSelection:(CGFloat)factor;
 - (void)demoTransform;
+
+// Historial: lista de pasos aplicados y salto a cualquiera de ellos.
+- (NSInteger)historyCount;
+- (NSString*)historyTitleAtIndex:(NSInteger)index;
+- (NSInteger)redoCount;
+- (NSString*)redoTitleAtIndex:(NSInteger)index;
+- (void)jumpToHistory:(NSInteger)index;
 - (void)renderThumbnailInto:(void*)rgba maxWidth:(int)maxW maxHeight:(int)maxH
                    outWidth:(int*)outW outHeight:(int*)outH;
 - (void)getVisibleCanvasRect:(void*)rect;

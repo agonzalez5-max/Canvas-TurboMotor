@@ -16,6 +16,7 @@
 #include "core/Selection.h"
 #include "core/TextureAtlas.h"
 #include "core/Transform.h"
+#import "Localize.h"
 #import "MetalCompositor.h"
 #include "core/DocumentHistory.h"
 #include "core/DocumentIO.h"
@@ -58,6 +59,8 @@ static NSColor* colorFromColor(Color c) {
   std::vector<Layer*> _redoPixelLayers;
   std::unique_ptr<SampleQueue> _queue;
   std::unique_ptr<StrokeEngine> _engine;
+  std::vector<std::string> _historyLabels;
+  std::vector<std::string> _redoLabels;
   std::unique_ptr<BrushPresetStore> _presetStore;
   std::unique_ptr<Selection> _selection;
   std::vector<PointI> _lassoPoints;
@@ -67,6 +70,9 @@ static NSColor* colorFromColor(Color c) {
   int _selectMode;
   CGFloat _wandTolerance;
   int _antPhase;
+  std::vector<RectI> _antsCache;
+  uint64_t _antsKey;
+  uint64_t _selectionRevision;
   BOOL _transforming;
   std::unique_ptr<TileCanvas> _floatSrc;
   RectI _floatRect;
@@ -279,15 +285,46 @@ static NSColor* colorFromColor(Color c) {
 }
 
 - (void)pushHistory:(char)kind layer:(Layer*)layer {
+  [self pushHistory:kind layer:layer label:(kind == 'p' ? L(@"Píxeles") : L(@"Capa"))];
+}
+
+- (void)pushHistory:(char)kind layer:(Layer*)layer label:(NSString*)label {
   _dirty = YES;
   _history.push_back(kind);
+  _historyLabels.push_back(label ? label.UTF8String : "");
+  _redoLabels.clear();
   if (kind == 'p') _pixelLayers.push_back(layer);
   _redoHistory.clear();
   _redoPixelLayers.clear();
   while (_history.size() > 300) {
     if (_history.front() == 'p' && !_pixelLayers.empty()) _pixelLayers.erase(_pixelLayers.begin());
     _history.erase(_history.begin());
+    if (!_historyLabels.empty()) _historyLabels.erase(_historyLabels.begin());
   }
+  if (self.onHistoryChanged) self.onHistoryChanged();
+}
+
+#pragma mark - Historial
+
+- (NSInteger)historyCount { return (NSInteger)_historyLabels.size(); }
+
+- (NSString*)historyTitleAtIndex:(NSInteger)index {
+  if (index < 0 || index >= (NSInteger)_historyLabels.size()) return @"";
+  return [NSString stringWithUTF8String:_historyLabels[(size_t)index].c_str()];
+}
+
+- (NSInteger)redoCount { return (NSInteger)_redoLabels.size(); }
+
+- (NSString*)redoTitleAtIndex:(NSInteger)index {
+  if (index < 0 || index >= (NSInteger)_redoLabels.size()) return @"";
+  const std::string& t = _redoLabels[_redoLabels.size() - 1 - (size_t)index];
+  return [NSString stringWithUTF8String:t.c_str()];
+}
+
+- (void)jumpToHistory:(NSInteger)index {
+  // index = pasos que deben quedar aplicados (0 = estado inicial).
+  while ((NSInteger)_history.size() > index && !_history.empty()) [self undo];
+  while ((NSInteger)_history.size() < index && !_redoHistory.empty()) [self redo];
 }
 
 - (NSString*)layerNameAtIndex:(int)index {
@@ -600,19 +637,19 @@ static NSColor* colorFromColor(Color c) {
 
 - (NSString*)toolName {
   switch (_tool) {
-    case CanvasToolBrush: return @"Pincel";
-    case CanvasToolPencil: return @"Lápiz";
-    case CanvasToolEraser: return @"Borrador";
-    case CanvasToolFill: return @"Relleno";
-    case CanvasToolLine: return @"Línea";
-    case CanvasToolRect: return @"Rectángulo";
-    case CanvasToolEllipse: return @"Elipse";
-    case CanvasToolPicker: return @"Cuentagotas";
-    case CanvasToolHand: return @"Mano";
-    case CanvasToolSelectRect: return @"Marco";
-    case CanvasToolLasso: return @"Lazo";
-    case CanvasToolWand: return @"Varita";
-    case CanvasToolTransform: return @"Transformar";
+    case CanvasToolBrush: return L(@"Pincel");
+    case CanvasToolPencil: return L(@"Lápiz");
+    case CanvasToolEraser: return L(@"Borrador");
+    case CanvasToolFill: return L(@"Relleno");
+    case CanvasToolLine: return L(@"Línea");
+    case CanvasToolRect: return L(@"Rectángulo");
+    case CanvasToolEllipse: return L(@"Elipse");
+    case CanvasToolPicker: return L(@"Cuentagotas");
+    case CanvasToolHand: return L(@"Mano");
+    case CanvasToolSelectRect: return L(@"Marco");
+    case CanvasToolLasso: return L(@"Lazo");
+    case CanvasToolWand: return L(@"Varita");
+    case CanvasToolTransform: return L(@"Transformar");
   }
   return @"";
 }
@@ -649,10 +686,10 @@ static NSColor* colorFromColor(Color c) {
   if (!self.onStatus) return;
   double mb = (double)[self tileCount] * 256.0 * 256.0 * 4.0 / (1024.0 * 1024.0);
   self.onStatus([NSString stringWithFormat:
-      @"%@ · %.0f%% · %.0f° · %d×%d · baldosas %zu · %.1f MB · p95 %.1f ms · %.0f evt/s · cola %zu",
+      @"%@ · %.0f%% · %.0f° · %d×%d · %@ %zu · %.1f MB · p95 %.1f ms · %.0f evt/s · %@ %zu",
       [self toolName], _zoom * 100.0, _rotation * 180.0 / M_PI, _doc->width(),
-      _doc->height(), [self tileCount], mb, _stats.p95FrameMs(), _stats.eventsPerSecond(),
-      _queue->pending()]);
+      _doc->height(), L(@"baldosas"), [self tileCount], mb, _stats.p95FrameMs(), _stats.eventsPerSecond(),
+      L(@"cola"), _queue->pending()]);
 }
 
 #pragma mark - API de pincel
@@ -764,10 +801,13 @@ static NSColor* colorFromColor(Color c) {
   }
   _redoHistory.push_back(kind);
   if (kind == 'p') _redoPixelLayers.push_back(nullptr);
+  _redoLabels.push_back(_historyLabels.empty() ? "" : _historyLabels.back());
+  if (!_historyLabels.empty()) _historyLabels.pop_back();
   _dirty = YES;
   _cacheRevision = 0;
   [self setNeedsDisplay:YES];
   [self notify];
+  if (self.onHistoryChanged) self.onHistoryChanged();
 }
 
 - (void)redo {
@@ -787,10 +827,17 @@ static NSColor* colorFromColor(Color c) {
   }
   _history.push_back(kind);
   if (kind == 'p') _pixelLayers.push_back(nullptr);
+  if (!_redoLabels.empty()) {
+    _historyLabels.push_back(_redoLabels.back());
+    _redoLabels.pop_back();
+  } else {
+    _historyLabels.emplace_back();
+  }
   _dirty = YES;
   _cacheRevision = 0;
   [self setNeedsDisplay:YES];
   [self notify];
+  if (self.onHistoryChanged) self.onHistoryChanged();
 }
 
 - (void)clearCanvas {
@@ -815,7 +862,7 @@ static NSColor* colorFromColor(Color c) {
   } else {
     [self layerCanvas]->clear();
   }
-  if (_undo->endStroke()) [self pushHistory:'p' layer:_doc->active()];
+  if (_undo->endStroke()) [self pushHistory:'p' layer:_doc->active() label:@"Limpiar"];
   [self setNeedsDisplay:YES];
   [self notify];
 }
@@ -854,6 +901,8 @@ static NSColor* colorFromColor(Color c) {
 
 - (void)selectionChanged {
   _selecting = NO;
+  ++_selectionRevision;
+  _antsCache.clear();
   if (!_antTimer) {
     __weak CanvasView* weak = self;
     _antTimer = [NSTimer scheduledTimerWithTimeInterval:0.12
@@ -902,6 +951,7 @@ static NSColor* colorFromColor(Color c) {
     }
   }
   _doc->resizeCanvas(r.w, r.h);
+  [self pushHistory:'p' layer:_doc->active() label:@"Recortar"];
   _selection->resize(_doc->bounds());
   _selection->clear();
   _cacheRevision = 0;
@@ -925,7 +975,7 @@ static NSColor* colorFromColor(Color c) {
   p.seed = (uint32_t)Stats::nowNs();
   applyFilter(layer->pixels(), r, static_cast<FilterKind>(kind), p, [self clipMask]);
   _cacheRevision = 0;
-  [self pushHistory:'p' layer:layer];
+  [self pushHistory:'p' layer:layer label:@"Filtro"];
   [self setNeedsDisplay:YES];
   [self notify];
 }
@@ -1026,7 +1076,7 @@ static NSColor* colorFromColor(Color c) {
   if (!_transforming) return;
   _transforming = NO;
   Layer* layer = _doc->active();
-  if (_undo->endStroke()) [self pushHistory:'p' layer:layer];
+  if (_undo->endStroke()) [self pushHistory:'p' layer:layer label:@"Transformar"];
   RectI placed = [self placedRect];
   _selection->setRect(placed, SelectMode::Replace);
   _floatSrc.reset();
@@ -1181,7 +1231,7 @@ static NSColor* colorFromColor(Color c) {
 - (void)resizeCanvasToWidth:(int)width height:(int)height {
   if (_engine->active()) return;
   _undo->snapshot(*[self layerCanvas], _doc->bounds(), _doc->width(), _doc->height());
-  [self pushHistory:'p' layer:_doc->active()];
+  [self pushHistory:'p' layer:_doc->active() label:@"Redimensionar"];
   [self resizeDocumentToWidth:std::max(16, width) height:std::max(16, height)];
   _cacheRevision = 0;
   [self fitToWindow];
@@ -1706,7 +1756,15 @@ static NSColor* colorFromColor(Color c) {
   if (!_selection || !_selection->active()) return;
   RectI view = [self visibleCanvas];
   int step = std::max(1, (int)std::lround(3.0 / std::max(0.05, (double)_zoom)));
-  std::vector<RectI> ants = _selection->boundary(view, step);
+  // La lista de segmentos sólo cambia con la selección, la región o el paso.
+  uint64_t key = _selectionRevision * 1099511628211ULL ^ (uint64_t)view.x ^
+                 ((uint64_t)view.y << 16) ^ ((uint64_t)view.w << 32) ^ ((uint64_t)view.h << 48) ^
+                 (uint64_t)step;
+  if (key != _antsKey || _antsCache.empty()) {
+    _antsKey = key;
+    _antsCache = _selection->boundary(view, step);
+  }
+  const std::vector<RectI>& ants = _antsCache;
   if (ants.empty()) return;
   CGContextSaveGState(ctx);
   CGFloat block = std::max(1.0, (CGFloat)step * _zoom);
@@ -1918,7 +1976,7 @@ static NSColor* colorFromColor(Color c) {
     _undo->beginStroke(*[self layerCanvas]);
     [self layerCanvas]->floodFill((int)p.x, (int)p.y, _brush->color, (float)_fillTolerance,
                                   Blend::Normal, _brush->opacity, [self clipMask]);
-    if (_undo->endStroke()) [self pushHistory:'p' layer:_doc->active()];
+    if (_undo->endStroke()) [self pushHistory:'p' layer:_doc->active() label:@"Relleno"];
     [self setNeedsDisplay:YES];
     [self notify];
     return;
