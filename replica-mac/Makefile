@@ -17,9 +17,12 @@ all: app
 
 app: $(BIN)
 
-$(BIN): $(OBJ) resources/Info.plist
+RESOURCES := $(shell find resources -type f)
+$(BIN): $(OBJ) $(RESOURCES)
 	@mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp resources/Info.plist $(APP)/Contents/Info.plist
+	rm -rf $(APP)/Contents/Resources/fonts $(APP)/Contents/Resources/frames
+	cp -R resources/fonts resources/frames $(APP)/Contents/Resources/
 	$(CXX) $(ARCHS) $(OBJ) -o $@ $(LDFLAGS)
 	codesign --force --options runtime --sign "$(SIGN_ID)" $(APP)
 	@echo "listo: $(APP)"

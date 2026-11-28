@@ -5,6 +5,8 @@
 cd "$(dirname "$0")/../.." || exit 1
 UI=tests/ui
 pkill -f ReplicaCSP; sleep 1
+# Sin restos: el panel de guardado pediría reemplazar y el guion no lo confirma.
+rm -f "$HOME/Documents/tarea-f5.png" /tmp/taskdone.png
 CSP_SNAPSHOT_KEEP=1 CSP_SNAPSHOT_DELAY=15000 CSP_SNAPSHOT=/tmp/taskdone.png ./build/ReplicaCSP.app/Contents/MacOS/ReplicaCSP >/tmp/taskapp.txt 2>&1 &
 sleep 8
 osascript -e 'tell application "System Events" to tell process "ReplicaCSP" to set frontmost to true' >/dev/null 2>&1

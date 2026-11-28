@@ -14,11 +14,15 @@ struct RenderOptions {
   Color paper{255, 255, 255, 255};
   Color checkerLight{255, 255, 255, 255};
   Color checkerDark{232, 233, 236, 255};
-  Color workspace{38, 39, 43, 255};
-  Color border{0, 0, 0, 110};
+  Color workspace{233, 230, 240, 255};
+  Color border{207, 205, 196, 255};
+  Color dot{201, 196, 216, 255};
   bool checkerboard = true;
   int checkerSize = 12;
   bool drawBorder = true;
+  bool workspaceDots = false;
+  float dotSpacing = 16;
+  float dotRadius = 1;
 };
 
 // Compone `region` (coords de lienzo, puede salirse) en `dst` de outW×outH.

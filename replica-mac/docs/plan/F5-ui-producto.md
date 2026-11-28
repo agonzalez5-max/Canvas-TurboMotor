@@ -136,3 +136,35 @@ Cada paso son dos o tres clics; el presupuesto de 3 minutos deja margen holgado.
 - Repaso con VoiceOver de los anuncios de estado (el orden de foco ya está resuelto).
 - Gate con tableta física.
 - El diseño propio de la interfaz llegará después; esta superficie es deliberadamente neutra.
+
+## Rediseño de interfaz (28 de noviembre)
+
+Se aplica la dirección visual del prototipo `12e` (crema, blanco, tinta, acento violeta,
+barra de contexto, raíl de veinte herramientas, pinceles como tarjetas, capas/historial/
+navegador en pestañas subrayadas). El prototipo es sólo referencia: medidas y nombres se
+adaptan a la app real.
+
+- **La franja del borde superior es material del sistema.** macOS 27 dibuja sobre el
+  contenido un material opaco de color fijo (`#E9E8E0`) con una forma de cuña anclada al
+  borde izquierdo. No la tapa nada del contenido. La solución es pintar el encabezado de
+  ese mismo tono (sRGB 0,926/0,922/0,890): desaparece la cuña y queda una cabecera lisa.
+  Se descartaron `CSP_GLASS`, `NSVisualEffectView`, `NSBackgroundExtensionView`, la ventana
+  con barra de título, `hasShadow` y los velos verticales.
+- **La cabecera se adapta al ancho** por umbral (1.600 px para los presets de pincel,
+  1.460 px para la etiqueta `PL 02`): ambos viven en un contenedor que recorta y que mide 0
+  cuando están ocultos, y la fila derecha se ancla a ese contenedor, no al contenido
+  interior. Se comprueba con `CSP_NARROW=1` (ventana al mínimo).
+- **HUD del lienzo**: las tres píldoras superiores van en una pila con margen 18/16, y el
+  nombre de herramienta y las métricas suben por encima de la barra de vista. Se corrigió
+  además un `CGContextRestoreGState` de más en `drawRect` que soltaba el recorte del
+  lienzo antes de dibujar guías, selección y HUD.
+- **Hojas** (preferencias, lienzo): título en serif, pestañas y orientación con `ChipButton`,
+  campos y desplegables sin bisel con borde suave. Se retiró el selector de tema, que no
+  tenía efecto con la apariencia fija.
+- La tarea guiada borra antes su PNG de destino: sin eso, el panel de guardado pedía
+  reemplazar y el guion no confirmaba.
+
+### Pendiente de esta fase
+
+- Repaso visual de las hojas restantes (filtros, ajustes de imagen, animática).
+- Gate real con tableta.

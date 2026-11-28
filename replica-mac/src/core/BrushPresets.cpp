@@ -71,6 +71,57 @@ const std::vector<BrushPreset>& brushPresets() {
     std::vector<BrushPreset> out;
 
     {
+      Brush b = makeBrush(18.0f, 0.28f, 0.82f, 0.07f, 0.42f, Color{196, 108, 74, 255});
+      b.sizePressure = 0.55f;
+      b.opacityPressure = 0.35f;
+      b.taperIn = 12.0f;
+      b.taperOut = 28.0f;
+      out.push_back({"redondo-suave", "Redondo suave", b, false});
+    }
+    {
+      Brush b = makeBrush(22.0f, 0.90f, 1.0f, 0.055f, 0.20f, Color{32, 28, 24, 255});
+      b.tip = TipShape::Square;
+      b.roundness = 0.72f;
+      b.grain = 0.10f;
+      b.sizePressure = 0.50f;
+      b.opacityPressure = 0.40f;
+      b.taperIn = 6.0f;
+      b.taperOut = 14.0f;
+      b.stabilizeHold = 0.30f;
+      out.push_back({"gouache-plano", "Gouache plano", b, false});
+    }
+    {
+      Brush b = makeBrush(26.0f, 0.70f, 0.92f, 0.05f, 0.26f, Color{122, 78, 48, 255});
+      b.tip = TipShape::Chalk;
+      b.tipTexture = 0.62f;
+      b.grain = 0.30f;
+      b.scatter = 0.035f;
+      b.angleJitter = 0.12f;
+      b.roundness = 0.65f;
+      b.sizePressure = 0.45f;
+      b.opacityPressure = 0.30f;
+      out.push_back({"oleo-cerdas", "Óleo con cerdas", b, false});
+    }
+    {
+      Brush b = makeBrush(20.0f, 0.30f, 0.36f, 0.04f, 0.38f, Color{88, 152, 198, 255});
+      b.wetness = 0.52f;
+      b.buildup = true;
+      b.flow = 0.42f;
+      b.tip = TipShape::Chalk;
+      b.tipTexture = 0.28f;
+      b.grain = 0.20f;
+      b.sizePressure = 0.35f;
+      b.opacityPressure = 0.25f;
+      out.push_back({"acuarela-humeda", "Acuarela húmeda", b, false});
+    }
+    {
+      Brush b = makeBrush(24.0f, 0.35f, 0.95f, 0.035f, 0.45f, Color{150, 150, 150, 255});
+      b.mode = Blend::Smudge;
+      b.smudgePickup = 0.62f;
+      b.sizePressure = 0.25f;
+      out.push_back({"mezclador", "Mezclador de color", b, false});
+    }
+    {
       Brush b = makeBrush(18.0f, 0.55f, 1.0f, 0.10f, 0.35f, blue);
       b.sizePressure = 0.6f;
       b.opacityPressure = 0.5f;

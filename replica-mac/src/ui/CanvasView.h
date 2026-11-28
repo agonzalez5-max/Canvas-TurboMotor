@@ -120,7 +120,12 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 - (void)setPressureCurvePoint:(int)index of:(int)which to:(NSPoint)point;
 - (void)resetPressureCurve:(int)which;
 
+// Carga una ilustración de los recursos como capa base (demo visual).
+- (BOOL)loadArtworkNamed:(NSString*)name;
+
 - (void)undo;
+- (BOOL)canUndo;
+- (BOOL)canRedo;
 - (void)redo;
 - (void)clearCanvas;
 - (void)fitToWindow;

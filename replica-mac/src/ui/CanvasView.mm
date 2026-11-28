@@ -1,4 +1,5 @@
 #import "CanvasView.h"
+#import "Theme.h"
 
 #include <algorithm>
 #include <climits>
@@ -31,8 +32,8 @@
 
 static const CGFloat kMinZoom = 0.02;
 static const CGFloat kMaxZoom = 32.0;
-static const int kDefaultW = 2400;
-static const int kDefaultH = 1800;
+static const int kDefaultW = 1920;
+static const int kDefaultH = 1080;
 
 static void releasePixels(void* info, const void* data, size_t size) {
   (void)info; (void)size;
@@ -739,11 +740,8 @@ static NSColor* colorFromColor(Color c) {
 - (void)notify {
   if (!self.onStatus) return;
   double mb = (double)[self tileCount] * 256.0 * 256.0 * 4.0 / (1024.0 * 1024.0);
-  self.onStatus([NSString stringWithFormat:
-      @"%@ · %.0f%% · %.0f° · %d×%d · %@ %zu · %.1f MB · p95 %.1f ms · %.0f evt/s · %@ %zu",
-      [self toolName], _zoom * 100.0, _rotation * 180.0 / M_PI, _doc->width(),
-      _doc->height(), L(@"baldosas"), [self tileCount], mb, _stats.p95FrameMs(), _stats.eventsPerSecond(),
-      L(@"cola"), _queue->pending()]);
+  (void)mb;
+  self.onStatus([NSString stringWithFormat:@"%@ · %.0f%%", [self toolName], _zoom * 100.0]);
 }
 
 #pragma mark - API de pincel
@@ -835,6 +833,9 @@ static NSColor* colorFromColor(Color c) {
 - (CGFloat)fillTolerance { return _fillTolerance; }
 
 #pragma mark - Acciones
+
+- (BOOL)canUndo { return !_engine->active() && !_history.empty(); }
+- (BOOL)canRedo { return !_engine->active() && !_redoHistory.empty(); }
 
 - (void)undo {
   if (_engine->active() || _history.empty()) return;
@@ -1623,10 +1624,36 @@ static NSColor* colorFromColor(Color c) {
   if (_undo->endStroke()) [self pushHistory:'p' layer:layer];
 }
 
+- (BOOL)loadArtworkNamed:(NSString*)name {
+  NSString* path = [NSBundle.mainBundle pathForResource:name ofType:@"jpg" inDirectory:@"frames"];
+  if (!path) return NO;
+  NSImage* image = [[NSImage alloc] initWithContentsOfFile:path];
+  CGImageRef cg = [image CGImageForProposedRect:NULL context:nil hints:nil];
+  if (!cg) return NO;
+  int w = _doc->width(), h = _doc->height();
+  std::vector<uint8_t> buffer(static_cast<size_t>(w) * h * 4, 0);
+  CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  CGContextRef ctx = CGBitmapContextCreate(buffer.data(), w, h, 8, w * 4, space,
+                                           kCGImageAlphaPremultipliedLast);
+  CGColorSpaceRelease(space);
+  if (!ctx) return NO;
+  CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
+  CGFloat iw = (CGFloat)CGImageGetWidth(cg), ih = (CGFloat)CGImageGetHeight(cg);
+  CGFloat scale = MAX(w / iw, h / ih);
+  CGFloat dw = iw * scale, dh = ih * scale;
+  CGContextDrawImage(ctx, CGRectMake((w - dw) / 2, (h - dh) / 2, dw, dh), cg);
+  CGContextRelease(ctx);
+  Layer* base = _doc->addLayer(LayerKind::Raster, "Color");
+  base->pixels().loadRGBA(buffer.data());
+  base->pixels().resetDirty();
+  [self setNeedsDisplay:YES];
+  return YES;
+}
+
 - (void)runVisualDemo {
   CGFloat cx = _doc->width() / 2.0, cy = _doc->height() / 2.0;
   _cam = NSMakePoint(cx, cy);
-  _zoom = 0.62;
+  _zoom = 0.5;
 
   Layer* demoLayer = _doc->addLayer(LayerKind::Raster, "Demostración");
   Brush b = _toolBrushes[0];
@@ -1851,13 +1878,12 @@ static NSColor* colorFromColor(Color c) {
   CGContextClipToRect(ctx, self.bounds);
   CGFloat scale = self.window ? self.window.backingScaleFactor : 1.0;
 
-  CGColorRef bg = CGColorCreateGenericGray(0.13, 1.0);
-  CGContextSetFillColorWithColor(ctx, bg);
+  CGContextSetFillColorWithColor(ctx, ThemeWorkspace().CGColor);
   CGContextFillRect(ctx, self.bounds);
-  CGColorRelease(bg);
 
   RectI r = [self visibleCanvas];
   if (!r.empty()) {
+    CGContextSaveGState(ctx);
     // Durante un trazo se renderiza a 1× y el sistema escala: el preview sigue
     // el lápiz y al soltar se rehace a resolución de dispositivo.
     CGFloat renderScale = (_strokeActive || _shapeActive) ? 1.0 : scale;
@@ -1865,6 +1891,10 @@ static NSColor* colorFromColor(Color c) {
     int outH = std::max(1, std::min(8192, (int)std::ceil(r.h * _zoom * renderScale)));
     RenderOptions o;
     o.checkerSize = std::min(512, std::max(3, (int)std::lround(12 * scale / _zoom)));
+    o.checkerboard = NO;
+    o.workspaceDots = YES;
+    o.dotSpacing = std::max(4.0f, static_cast<float>(16.0 * scale / _zoom));
+    o.border = Color{207, 205, 196, 255};
     if (getenv("CSP_DIAG"))
       fprintf(stderr, "chk=%d scale=%.2f render=%.2f zoom=%.2f out=%dx%d region=%d,%d %dx%d\n",
               o.checkerSize, scale, renderScale, _zoom, outW, outH, r.x, r.y, r.w, r.h);
@@ -2182,10 +2212,10 @@ static NSColor* colorFromColor(Color c) {
   NSString* text = [NSString stringWithFormat:@"%@   %.0f%%", [self toolName], _zoom * 100.0];
   NSDictionary* attrs = @{
     NSFontAttributeName : [NSFont monospacedSystemFontOfSize:11 weight:NSFontWeightSemibold],
-    NSForegroundColorAttributeName : [NSColor colorWithWhite:0.96 alpha:0.95],
-    NSBackgroundColorAttributeName : [NSColor colorWithWhite:0.0 alpha:0.6],
+    NSForegroundColorAttributeName : ThemeInkSoft(),
+    NSBackgroundColorAttributeName : [NSColor colorWithWhite:1.0 alpha:0.82],
   };
-  [text drawAtPoint:NSMakePoint(12, 10) withAttributes:attrs];
+  [text drawAtPoint:NSMakePoint(14, self.bounds.size.height - 132) withAttributes:attrs];
 
   if (getenv("CSP_DIAG")) {
     const char* mode = _gpu ? "GPU" : "CPU";
@@ -2193,10 +2223,10 @@ static NSColor* colorFromColor(Color c) {
                                                 mode, _gpuLayers, _gpuMs, _gpuTiles];
     NSDictionary* diagAttrs = @{
       NSFontAttributeName : [NSFont monospacedSystemFontOfSize:10 weight:NSFontWeightRegular],
-      NSForegroundColorAttributeName : [NSColor colorWithWhite:0.9 alpha:0.9],
-      NSBackgroundColorAttributeName : [NSColor colorWithWhite:0.0 alpha:0.55],
+      NSForegroundColorAttributeName : ThemeInkSoft(),
+      NSBackgroundColorAttributeName : [NSColor colorWithWhite:1.0 alpha:0.82],
     };
-    [diag drawAtPoint:NSMakePoint(12, 46) withAttributes:diagAttrs];
+    [diag drawAtPoint:NSMakePoint(14, self.bounds.size.height - 100) withAttributes:diagAttrs];
   }
 
   NSString* metrics = [NSString
@@ -2204,10 +2234,10 @@ static NSColor* colorFromColor(Color c) {
                        _stats.eventsPerSecond(), [self tileCount] * 0.25];
   NSDictionary* metricsAttrs = @{
     NSFontAttributeName : [NSFont monospacedSystemFontOfSize:10 weight:NSFontWeightRegular],
-    NSForegroundColorAttributeName : [NSColor colorWithWhite:0.8 alpha:0.85],
-    NSBackgroundColorAttributeName : [NSColor colorWithWhite:0.0 alpha:0.55],
+    NSForegroundColorAttributeName : ThemeInkSoft(),
+    NSBackgroundColorAttributeName : [NSColor colorWithWhite:1.0 alpha:0.82],
   };
-  [metrics drawAtPoint:NSMakePoint(12, 28) withAttributes:metricsAttrs];
+  [metrics drawAtPoint:NSMakePoint(14, self.bounds.size.height - 116) withAttributes:metricsAttrs];
   (void)0;
 }
 

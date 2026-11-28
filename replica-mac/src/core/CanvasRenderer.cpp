@@ -60,6 +60,14 @@ void renderImpl(const Source& src, RectI region, int outW, int outH, uint8_t* ds
       int ix = static_cast<int>(std::floor(cx));
       int iy = static_cast<int>(std::floor(cy));
       if (ix < bounds.x || iy < bounds.y || ix >= bounds.right() || iy >= bounds.bottom()) {
+        if (o.workspaceDots && o.dotSpacing > 1.0f) {
+          float sx = std::fmod(static_cast<float>(ix) + 65536.0f, o.dotSpacing);
+          float sy = std::fmod(static_cast<float>(iy) + 65536.0f, o.dotSpacing);
+          if (sx < o.dotRadius && sy < o.dotRadius) {
+            put(d, o.dot.r, o.dot.g, o.dot.b);
+            continue;
+          }
+        }
         put(d, o.workspace.r, o.workspace.g, o.workspace.b);
         continue;
       }

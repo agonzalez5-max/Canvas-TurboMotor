@@ -32,12 +32,15 @@ struct Uniforms {
   int regionW;
   int regionH;
   float scale;
-  float pad0, pad1, pad2;
+  float dotSpacing;
+  float dotRadius;
+  float pad0;
   float4 paper;
   float4 checkerLight;
   float4 checkerDark;
   float4 workspace;
   float4 border;
+  float4 dotColor;
 };
 
 struct LayerParams {
@@ -111,7 +114,14 @@ fragment float4 composeFragment(VOut in [[stage_in]],
   // Misma escala y mismo orden de operaciones que la referencia (derivada del alto).
   int dx = u.originX + int((dp.x + 0.5f) / u.scale);
   int dy = u.originY + int((dp.y + 0.5f) / u.scale);
-  if (dx < 0 || dy < 0 || dx >= u.docW || dy >= u.docH) return u.workspace;
+  if (dx < 0 || dy < 0 || dx >= u.docW || dy >= u.docH) {
+    if (u.dotSpacing > 1.0f) {
+      float sx = fmod(float(dx) + 65536.0f, u.dotSpacing);
+      float sy = fmod(float(dy) + 65536.0f, u.dotSpacing);
+      if (sx < u.dotRadius && sy < u.dotRadius) return u.dotColor;
+    }
+    return u.workspace;
+  }
 
   float4 acc = u.paper;
   if (u.checkerboard != 0) {
@@ -149,8 +159,10 @@ struct CompUniforms {
   int32_t originX, originY, docW, docH, outW, outH, layerCount, checkerSize;
   int32_t checkerboard, drawBorder, regionW, regionH;
   float scale;
-  float pad[3];  // MSL alinea los float4 a 16: relleno explícito hasta el offset 64.
-  float paper[4], checkerLight[4], checkerDark[4], workspace[4], border[4];
+  float dotSpacing;
+  float dotRadius;
+  float pad[1];  // MSL alinea los float4 a 16: relleno explícito hasta el offset 64.
+  float paper[4], checkerLight[4], checkerDark[4], workspace[4], border[4], dotColor[4];
 };
 
 struct LayerParams {
@@ -493,6 +505,12 @@ BOOL gProbed = NO;
   u.border[1] = options.border.g / 255.0f;
   u.border[2] = options.border.b / 255.0f;
   u.border[3] = options.border.a / 255.0f;
+  u.dotSpacing = options.workspaceDots ? options.dotSpacing : 0.0f;
+  u.dotRadius = std::max(0.5f, options.dotRadius);
+  u.dotColor[0] = options.dot.r / 255.0f;
+  u.dotColor[1] = options.dot.g / 255.0f;
+  u.dotColor[2] = options.dot.b / 255.0f;
+  u.dotColor[3] = 1.0f;
 
   CFAbsoluteTime e0 = CFAbsoluteTimeGetCurrent();
   MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
