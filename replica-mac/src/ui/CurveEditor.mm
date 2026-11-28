@@ -1,5 +1,6 @@
 #import "CurveEditor.h"
 #import "Localize.h"
+#import "Theme.h"
 
 #include <cmath>
 
@@ -135,9 +136,9 @@ CGFloat clamp01(CGFloat v) { return MAX(0.0, MIN(1.0, v)); }
   (void)dirty;
   NSRect r = [self plotRect];
   NSBezierPath* back = [NSBezierPath bezierPathWithRoundedRect:r xRadius:5 yRadius:5];
-  [[NSColor colorWithWhite:0.11 alpha:1.0] setFill];
+  [ThemeCard() setFill];
   [back fill];
-  [[NSColor colorWithWhite:0.22 alpha:1.0] setStroke];
+  [ThemeBorder() setStroke];
   back.lineWidth = 1.0;
   [back stroke];
 
@@ -145,7 +146,7 @@ CGFloat clamp01(CGFloat v) { return MAX(0.0, MIN(1.0, v)); }
   for (int i = 0; i <= 4; ++i) {
     CGFloat t = i / 4.0;
     BOOL mid = i == 2;
-    [[NSColor colorWithWhite:mid ? 0.28 : 0.19 alpha:1.0] setStroke];
+    [(mid ? ThemeFaint() : ThemeBorderSoft()) setStroke];
     NSBezierPath* h = [NSBezierPath bezierPath];
     [h moveToPoint:NSMakePoint(r.origin.x, r.origin.y + r.size.height * t)];
     [h lineToPoint:NSMakePoint(NSMaxX(r), r.origin.y + r.size.height * t)];
@@ -162,20 +163,20 @@ CGFloat clamp01(CGFloat v) { return MAX(0.0, MIN(1.0, v)); }
   [diagonal lineToPoint:NSMakePoint(NSMaxX(r), NSMinY(r))];
   CGFloat dash[] = {3.0, 3.0};
   [diagonal setLineDash:dash count:2 phase:0];
-  [[NSColor colorWithWhite:0.34 alpha:1.0] setStroke];
+  [ThemeFaint() setStroke];
   [diagonal stroke];
 
   // Etiquetas de eje.
   NSDictionary* axisAttr = @{
     NSFontAttributeName : [NSFont systemFontOfSize:8 weight:NSFontWeightMedium],
-    NSForegroundColorAttributeName : [NSColor colorWithWhite:0.48 alpha:1.0]
+    NSForegroundColorAttributeName : ThemeMuted()
   };
   [L(@"SALIDA") drawAtPoint:NSMakePoint(2, 2) withAttributes:axisAttr];
   [@"1" drawAtPoint:NSMakePoint(NSMinX(r) - 10, NSMinY(r) - 4) withAttributes:axisAttr];
   [@"0" drawAtPoint:NSMakePoint(NSMinX(r) - 10, NSMaxY(r) - 6) withAttributes:axisAttr];
   NSDictionary* xAttr = @{
     NSFontAttributeName : [NSFont systemFontOfSize:8 weight:NSFontWeightMedium],
-    NSForegroundColorAttributeName : [NSColor colorWithWhite:0.48 alpha:1.0]
+    NSForegroundColorAttributeName : ThemeMuted()
   };
   [L(@"PRESIÓN") drawAtPoint:NSMakePoint(NSMidX(r) - 24, NSMaxY(r) + 2) withAttributes:xAttr];
 
@@ -190,7 +191,7 @@ CGFloat clamp01(CGFloat v) { return MAX(0.0, MIN(1.0, v)); }
   }
   line.lineWidth = 2.2;
   line.lineJoinStyle = NSLineJoinStyleRound;
-  [[NSColor colorWithSRGBRed:0.36 green:0.68 blue:1.0 alpha:1.0] setStroke];
+  [ThemeAccent() setStroke];
   [line stroke];
 
   // Puntos con anillo; el activo crece.
@@ -199,7 +200,7 @@ CGFloat clamp01(CGFloat v) { return MAX(0.0, MIN(1.0, v)); }
     CGFloat radius = (i == _drag) ? 6.5 : (i == _hover ? 6.0 : 4.5);
     NSRect outer = NSMakeRect(p.x - radius - 2, p.y - radius - 2, (radius + 2) * 2,
                               (radius + 2) * 2);
-    [[NSColor colorWithSRGBRed:0.20 green:0.44 blue:0.78 alpha:1.0] setFill];
+    [ThemeAccent() setFill];
     [[NSBezierPath bezierPathWithOvalInRect:outer] fill];
     NSRect dot = NSMakeRect(p.x - radius, p.y - radius, radius * 2, radius * 2);
     [[NSColor whiteColor] setFill];
@@ -218,7 +219,7 @@ CGFloat clamp01(CGFloat v) { return MAX(0.0, MIN(1.0, v)); }
     NSSize size = [text sizeWithAttributes:bubbleAttr];
     NSRect bubble = NSMakeRect(MIN(NSMaxX(r) - size.width - 8, MAX(NSMinX(r) + 4, p.x - size.width / 2 - 4)),
                                MAX(NSMinY(r) + 2, p.y - 22), size.width + 8, 14);
-    [[NSColor colorWithWhite:0.04 alpha:0.85] setFill];
+    [[ThemeInk() colorWithAlphaComponent:0.9] setFill];
     [[NSBezierPath bezierPathWithRoundedRect:bubble xRadius:4 yRadius:4] fill];
     [text drawAtPoint:NSMakePoint(bubble.origin.x + 4, bubble.origin.y + 2)
        withAttributes:bubbleAttr];

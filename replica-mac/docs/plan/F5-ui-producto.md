@@ -164,7 +164,29 @@ adaptan a la app real.
 - La tarea guiada borra antes su PNG de destino: sin eso, el panel de guardado pedía
   reemplazar y el guion no confirmaba.
 
+- **Menú radial propio**, en capa dentro de la ventana (no `NSMenu`, que vive en otra
+  ventana y no se puede capturar): fondo atenuado, aro blanco de 360 px, ocho pinceles con
+  muestra de trazo y nombre, y disco de color con tamaño/opacidad. Se abre con el botón
+  del lienzo o con clic derecho (`onRadialMenu` en `CanvasView`), se cierra con Escape, clic
+  fuera o al elegir. Cada muestra lleva etiqueta de accesibilidad.
+- **Ventana sin marco capaz de ser clave**: una `NSWindow` borderless no recibe teclado por
+  sí sola; `CanvasWindow` responde `canBecomeKeyWindow`/`canBecomeMainWindow`. Sin eso el
+  foco y Escape de las capas emergentes no llegaban.
+- **Pestañas de color con contenido real**: «Mezcla» ofrece aclarar/oscurecer el color
+  activo y «Armonía» cinco relaciones de tono con nombre y muestra aplicable. Antes
+  cambiaban de estado sin cambiar nada.
+- **Historial sólo en el panel derecho**: el inspector lo duplicaba en una lista vacía
+  (el mismo `historyStack` se reasignaba) y dejaba un hueco de 110 px.
+- **HUD del lienzo sobre pastilla clara**, para que el nombre de herramienta y las métricas
+  se lean sobre la ilustración.
+- **La lista de pinceles se difumina al pie** (`FadeView`) en vez de cortar una tarjeta en
+  seco contra «Guardar… / Eliminar».
+- **Preferencias más corta**, sin el selector de tema inerte; la pestaña de atajos muestra
+  sus filas en una lista desplazable.
+- Las hojas de filtros no existen como tales: los filtros viven en el inspector con su
+  desplegable y sus parámetros.
+
 ### Pendiente de esta fase
 
-- Repaso visual de las hojas restantes (filtros, ajustes de imagen, animática).
+- Repaso de la hoja de herramientas largas (pulsación larga en el raíl).
 - Gate real con tableta.

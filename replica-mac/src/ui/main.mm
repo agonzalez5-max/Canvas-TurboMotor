@@ -129,6 +129,75 @@
 
 @end
 
+// Difumina el final de una lista desplazable para que no se corte en seco.
+@interface FadeView : NSView
+@end
+
+@implementation FadeView
+- (BOOL)isOpaque { return NO; }
+- (NSView*)hitTest:(NSPoint)point { (void)point; return nil; }
+- (void)drawRect:(NSRect)dirtyRect {
+  (void)dirtyRect;
+  NSGradient* g = [[NSGradient alloc] initWithColors:@[
+    [ThemeCard() colorWithAlphaComponent:0.0], ThemeCard()
+  ]];
+  [g drawInRect:self.bounds angle:-90];
+}
+@end
+
+#pragma mark - Menú radial
+
+// Aro de color del centro del menú radial.
+@interface ConicDiscView : NSView
+@end
+
+@implementation ConicDiscView
+- (BOOL)isOpaque { return NO; }
+- (void)drawRect:(NSRect)dirtyRect {
+  (void)dirtyRect;
+  NSPoint c = NSMakePoint(NSMidX(self.bounds), NSMidY(self.bounds));
+  CGFloat rOut = MIN(self.bounds.size.width, self.bounds.size.height) / 2;
+  CGFloat rIn = rOut - 22;
+  for (int i = 0; i < 180; ++i) {
+    CGFloat a0 = i * M_PI * 2 / 180, a1 = (i + 1.6) * M_PI * 2 / 180;
+    NSBezierPath* wedge = [NSBezierPath bezierPath];
+    [wedge moveToPoint:c];
+    [wedge appendBezierPathWithArcWithCenter:c radius:rOut startAngle:a0 * 180 / M_PI
+                                  endAngle:a1 * 180 / M_PI];
+    [wedge closePath];
+    [[NSColor colorWithHue:(CGFloat)i / 180.0 saturation:0.72 brightness:0.86 alpha:1] setFill];
+    [wedge fill];
+  }
+  NSRect hole = NSMakeRect(c.x - rIn, c.y - rIn, rIn * 2, rIn * 2);
+  [[NSBezierPath bezierPathWithOvalInRect:hole] addClip];
+  [NSColor.whiteColor setFill];
+  NSRectFill(hole);
+}
+@end
+
+@interface RadialOverlay : NSView
+@property(nonatomic, copy) void (^onClose)(void);
+@end
+
+@implementation RadialOverlay
+- (BOOL)acceptsFirstResponder { return YES; }
+- (void)mouseDown:(NSEvent*)event { if (self.onClose) self.onClose(); }
+- (void)rightMouseDown:(NSEvent*)event { if (self.onClose) self.onClose(); }
+- (void)keyDown:(NSEvent*)event {
+  if (event.keyCode == 53 && self.onClose) self.onClose();
+}
+- (void)cancelOperation:(id)sender { if (self.onClose) self.onClose(); }
+@end
+
+// Ventana sin marco: por sí sola no puede ser clave y el teclado no llegaría.
+@interface CanvasWindow : NSWindow
+@end
+
+@implementation CanvasWindow
+- (BOOL)canBecomeKeyWindow { return YES; }
+- (BOOL)canBecomeMainWindow { return YES; }
+@end
+
 #pragma mark - Delegado
 
 // Asa de arrastre para reordenar capas: cada paso de 14 px mueve una posición.
@@ -225,6 +294,7 @@
 @property(nonatomic, strong) NSArray<ChipButton*>* sizeOrient;
 @property(nonatomic) BOOL sizePortrait;
 @property(nonatomic) BOOL sizeReplace;
+@property(nonatomic, strong) NSWindow* helpSheet;
 @property(nonatomic, strong) NSView* prefsGeneral;
 @property(nonatomic, strong) NSView* prefsKeys;
 @property(nonatomic, strong) NSArray<ChipButton*>* prefsTabs;
@@ -275,6 +345,7 @@
 @property(nonatomic, strong) NSTextField* hueLabel;
 @property(nonatomic, strong) ColorWheel* wheel;
 @property(nonatomic, strong) ChipButton* radialButton;
+@property(nonatomic, strong) NSView* radialOverlay;
 @property(nonatomic, strong) NSTextField* rotationLabel;
 @property(nonatomic) BOOL focusMode;
 @property(nonatomic) NSInteger brushCategory;
@@ -286,6 +357,12 @@
 @property(nonatomic, strong) ChipButton* guideToggle;
 @property(nonatomic, strong) ChipButton* refToggle;
 @property(nonatomic, strong) NSView* colorCard;
+@property(nonatomic, strong) NSMutableArray* colorModes;
+@property(nonatomic, strong) NSMutableArray* colorTabs;
+@property(nonatomic) NSInteger colorTab;
+@property(nonatomic, strong) NSView* colorMixSwatch;
+@property(nonatomic, strong) NSMutableArray* colorMixButtons;
+@property(nonatomic, strong) NSMutableArray* colorHarmonyButtons;
 @property(nonatomic, strong) NSButton* undoButton;
 @property(nonatomic, strong) NSButton* redoButton;
 @end
@@ -302,7 +379,7 @@
   NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
   [self buildMenu];
 
-  self.window = [[NSWindow alloc]
+  self.window = [[CanvasWindow alloc]
       initWithContentRect:NSMakeRect(0, 0, 1720, 1000)
                 styleMask:NSWindowStyleMaskBorderless
                   backing:NSBackingStoreBuffered
@@ -337,6 +414,10 @@
   self.canvas.onBrushChanged = ^{ [weakSelf syncControls]; };
   self.canvas.onViewChanged = ^{ [weakSelf.navigator setNeedsDisplay:YES]; };
   self.canvas.onHistoryChanged = ^{ [weakSelf reloadHistory]; };
+  self.canvas.onRadialMenu = ^(NSEvent* event) {
+    (void)event;
+    [weakSelf showRadialMenu:nil];
+  };
   self.canvas.onColorPicked = ^(NSColor* color) {
     weakSelf.colorWell.color = color;
     [weakSelf.canvas setColor:color];
@@ -433,6 +514,7 @@
   [self.canvas fitToWindow];
   [self buildKeyLoop];
   [self syncToolButtons];
+  [self tintSlidersIn:root];
   [self syncControls];
 
   __weak AppDelegate* weakAuto = self;
@@ -456,6 +538,7 @@
   if (demo) {
     [self.canvas loadArtworkNamed:@"artwork"];
     [self.canvas runVisualDemo];
+    if (std::getenv("CSP_LEFTTAB")) [self leftTabPressed:self.leftAdjustTab];
     if (const char* scrollTo = std::getenv("CSP_DEMO_INSPECTOR")) {
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC),
                      dispatch_get_main_queue(), ^{
@@ -582,6 +665,25 @@
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       [self showPreferences:nil];
       if (strcmp(pf, "keys") == 0) [self prefsTabPressed:self.prefsTabs[1]];
+    });
+  }
+  if (const char* ct = std::getenv("CSP_COLORTAB")) {
+    NSInteger tab = strcmp(ct, "mix") == 0 ? 1 : strcmp(ct, "harmony") == 0 ? 2 : 0;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+          NSView* group = self.colorModes[tab];
+      for (NSView* v in ((NSStackView*)self.colorModes[0]).superview.subviews) (void)v;
+      (void)group;
+      [self colorTabPressed:(ChipButton*)self.colorTabs[(NSUInteger)tab]];
+    });
+  }
+  if (std::getenv("CSP_DEMO_RADIAL")) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+      [self showRadialMenu:nil];
+    });
+  }
+  if (std::getenv("CSP_DEMO_HELP")) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+      [self showHelp:nil];
     });
   }
   if (std::getenv("CSP_DEMO_NEW")) {
@@ -1348,6 +1450,10 @@
   ]];
   scroll.documentView = doc;
 
+  FadeView* fade = [[FadeView alloc] init];
+  fade.translatesAutoresizingMaskIntoConstraints = NO;
+  [pane addSubview:fade];
+
   NSStackView* foot = [[NSStackView alloc] init];
   foot.orientation = NSUserInterfaceLayoutOrientationHorizontal;
   foot.spacing = 4;
@@ -1374,6 +1480,10 @@
     [scroll.heightAnchor constraintGreaterThanOrEqualToConstant:80],
     [foot.leadingAnchor constraintEqualToAnchor:pane.leadingAnchor],
     [foot.bottomAnchor constraintEqualToAnchor:pane.bottomAnchor constant:-8],
+    [fade.leadingAnchor constraintEqualToAnchor:pane.leadingAnchor],
+    [fade.trailingAnchor constraintEqualToAnchor:pane.trailingAnchor],
+    [fade.bottomAnchor constraintEqualToAnchor:scroll.bottomAnchor],
+    [fade.heightAnchor constraintEqualToConstant:24],
   ]];
 
   [self rebuildBrushCategories];
@@ -1671,8 +1781,13 @@
   NSView* fill = [NSView new];
   [fill setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
   [head addArrangedSubview:fill];
-  for (NSString* name in @[ @"Rueda", @"Mezcla", @"Armonía" ]) {
-    ChipButton* b = [self tab:name action:@selector(colorTabPressed:)];
+  self.colorTabs = [NSMutableArray array];
+  NSArray* colorTabs = @[ L(@"Rueda"), L(@"Mezcla"), L(@"Armonía") ];
+  for (NSUInteger t = 0; t < colorTabs.count; ++t) {
+    ChipButton* b = [self tab:colorTabs[t] action:@selector(colorTabPressed:)];
+    b.tag = (NSInteger)t;
+    b.state = t == 0 ? NSControlStateValueOn : NSControlStateValueOff;
+    [self.colorTabs addObject:b];
     b.chipFontSize = 11;
     b.chipPadding = 8;
     b.chipRadius = 999;
@@ -1685,6 +1800,7 @@
   body.orientation = NSUserInterfaceLayoutOrientationHorizontal;
   body.spacing = 12;
   [col addArrangedSubview:body];
+  self.colorModes = [NSMutableArray arrayWithObject:body];
 
   self.wheel = [[ColorWheel alloc] initWithFrame:NSMakeRect(0, 0, 112, 112)];
   __weak AppDelegate* weakWheel = self;
@@ -1827,6 +1943,89 @@
   [recent addArrangedSubview:palettes];
   [col addArrangedSubview:recent];
   [self rebuildRecents];
+
+  // Modos «Mezcla» y «Armonía»: variantes del color activo.
+  FlippedView* mix = [[FlippedView alloc] initWithFrame:NSMakeRect(0, 0, 252, 96)];
+  mix.translatesAutoresizingMaskIntoConstraints = NO;
+  mix.hidden = YES;
+  [mix.heightAnchor constraintEqualToConstant:96].active = YES;
+  [mix.widthAnchor constraintEqualToConstant:252].active = YES;
+  self.colorMixSwatch = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 64, 64)];
+  self.colorMixSwatch.wantsLayer = YES;
+  self.colorMixSwatch.layer.cornerRadius = 12;
+  self.colorMixSwatch.layer.borderWidth = 1;
+  self.colorMixSwatch.layer.borderColor = ThemeBorder().CGColor;
+  [mix addSubview:self.colorMixSwatch];
+  NSTextField* mixHint = [NSTextField labelWithString:L(@"Aclara u oscurece")];
+  mixHint.font = ThemeFont(11, NSFontWeightRegular);
+  mixHint.textColor = ThemeMuted();
+  mixHint.frame = NSMakeRect(76, 0, 170, 16);
+  [mix addSubview:mixHint];
+  NSArray* mixNames = @[ L(@"10 % blanco"), L(@"30 % blanco"), L(@"15 % negro"), L(@"40 % negro") ];
+  self.colorMixButtons = [NSMutableArray array];
+  for (NSUInteger i = 0; i < mixNames.count; ++i) {
+    ChipButton* b = [ChipButton buttonWithTitle:mixNames[i] target:self
+                                         action:@selector(mixColorPressed:)];
+    b.tag = (NSInteger)i;
+    b.chipFontSize = 10;
+    b.chipPadding = 8;
+    b.chipRadius = 8;
+    b.frame = NSMakeRect(76 + (i % 2) * 86, 22 + (i / 2) * 30, 80, 26);
+    b.accessibilityLabel = mixNames[i];
+    [mix addSubview:b];
+    [self.colorMixButtons addObject:b];
+  }
+  // Los modos ocupan el lugar de la rueda, no el pie de la tarjeta.
+  [col insertArrangedSubview:mix atIndex:2];
+  [self.colorModes addObject:mix];
+
+  FlippedView* harmony = [[FlippedView alloc] initWithFrame:NSMakeRect(0, 0, 252, 108)];
+  harmony.translatesAutoresizingMaskIntoConstraints = NO;
+  harmony.hidden = YES;
+  [harmony.heightAnchor constraintEqualToConstant:108].active = YES;
+  [harmony.widthAnchor constraintEqualToConstant:252].active = YES;
+  NSTextField* harmonyHint = [NSTextField labelWithString:L(@"Relaciones del tono actual")];
+  harmonyHint.font = ThemeFont(11, NSFontWeightRegular);
+  harmonyHint.textColor = ThemeMuted();
+  harmonyHint.frame = NSMakeRect(0, 0, 252, 16);
+  [harmony addSubview:harmonyHint];
+  NSArray* harmonyNames = @[ L(@"Análogo frío"), L(@"Análogo cálido"), L(@"Complemento"),
+                             L(@"Tríada fría"), L(@"Tríada cálida") ];
+  NSArray* harmonyShort = @[ L(@"Frío"), L(@"Cálido"), L(@"Comp."),
+                             L(@"Tríada fría"), L(@"Tríada cálida") ];
+  self.colorHarmonyButtons = [NSMutableArray array];
+  for (NSUInteger i = 0; i < harmonyNames.count; ++i) {
+    RingButton* b = [RingButton buttonWithTitle:@"" target:self
+                                        action:@selector(harmonyColorPressed:)];
+    b.tag = (NSInteger)i;
+    b.bordered = NO;
+    b.wantsLayer = YES;
+    b.frame = NSMakeRect((CGFloat)i * 46, 20, 36, 36);
+    b.layer.cornerRadius = 10;
+    b.layer.borderWidth = 1;
+    b.layer.borderColor = ThemeBorder().CGColor;
+    b.accessibilityLabel = harmonyNames[i];
+    b.toolTip = harmonyNames[i];
+    [harmony addSubview:b];
+    [self.colorHarmonyButtons addObject:b];
+    NSTextField* cap = [NSTextField labelWithString:harmonyShort[i]];
+    cap.font = ThemeFont(9, NSFontWeightRegular);
+    cap.textColor = ThemeMuted();
+    cap.alignment = NSTextAlignmentCenter;
+    cap.lineBreakMode = NSLineBreakByWordWrapping;
+    cap.maximumNumberOfLines = 2;
+    cap.frame = NSMakeRect((CGFloat)i * 46 - 3, 60, 42, 24);
+    [harmony addSubview:cap];
+  }
+  NSTextField* harmonyNote = [NSTextField labelWithString:L(@"Toca una muestra para aplicarla")];
+  harmonyNote.font = ThemeFont(10, NSFontWeightRegular);
+  harmonyNote.textColor = ThemeFaint();
+  harmonyNote.frame = NSMakeRect(0, 88, 252, 14);
+  [harmony addSubview:harmonyNote];
+  [col insertArrangedSubview:harmony atIndex:3];
+  [self.colorModes addObject:harmony];
+
+  [self syncColorModes];
   return card;
 }
 
@@ -1926,6 +2125,10 @@
     [self.layerList.widthAnchor constraintEqualToConstant:276],
   ]];
   scroll.documentView = doc;
+
+  FadeView* fade = [[FadeView alloc] init];
+  fade.translatesAutoresizingMaskIntoConstraints = NO;
+  [pane addSubview:fade];
 
   NSStackView* foot = [[NSStackView alloc] init];
   foot.orientation = NSUserInterfaceLayoutOrientationHorizontal;
@@ -2270,6 +2473,51 @@
   for (NSView* v in group.arrangedSubviews)
     if ([v isKindOfClass:NSButton.class]) ((NSButton*)v).state = NSControlStateValueOff;
   sender.state = NSControlStateValueOn;
+  self.colorTab = sender.tag;
+  for (NSUInteger i = 0; i < self.colorModes.count; ++i)
+    ((NSView*)self.colorModes[i]).hidden = (NSInteger)i != self.colorTab;
+  [self scheduleKeyLoop];
+}
+
+- (NSColor*)shiftedColorHue:(CGFloat)delta lighten:(CGFloat)lighten {
+  NSColor* c = [self.canvas.currentColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+  if (!c) return NSColor.blackColor;
+  CGFloat h = 0, sat = 0, bri = 0, a = 1;
+  [c getHue:&h saturation:&sat brightness:&bri alpha:&a];
+  h = fmod(h + delta + 1.0, 1.0);
+  if (lighten > 0) {
+    sat *= 1.0 - lighten;
+    bri = MIN(1.0, bri + (1.0 - bri) * lighten);
+  }
+  return [NSColor colorWithHue:h saturation:sat brightness:bri alpha:a];
+}
+
+- (void)mixColorPressed:(ChipButton*)sender {
+  CGFloat white[4] = { 0.10, 0.30, 0, 0 };
+  CGFloat black[4] = { 0, 0, 0.15, 0.40 };
+  if (sender.tag < 2) {
+    [self applyColor:[self shiftedColorHue:0 lighten:white[sender.tag]]];
+  } else {
+    NSColor* c = [self.canvas.currentColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    CGFloat r = 0, g = 0, b = 0, a = 1;
+    [c getRed:&r green:&g blue:&b alpha:&a];
+    CGFloat k = 1.0 - black[sender.tag];
+    [self applyColor:[NSColor colorWithSRGBRed:r * k green:g * k blue:b * k alpha:a]];
+  }
+}
+
+- (void)harmonyColorPressed:(NSButton*)sender {
+  CGFloat offsets[5] = { -30.0 / 360.0, 30.0 / 360.0, 0.5, -120.0 / 360.0, 120.0 / 360.0 };
+  [self applyColor:[self shiftedColorHue:offsets[sender.tag] lighten:0]];
+}
+
+- (void)syncColorModes {
+  NSColor* c = self.canvas.currentColor;
+  self.colorMixSwatch.layer.backgroundColor = c.CGColor;
+  CGFloat offsets[5] = { -30.0 / 360.0, 30.0 / 360.0, 0.5, -120.0 / 360.0, 120.0 / 360.0 };
+  for (NSUInteger i = 0; i < self.colorHarmonyButtons.count; ++i)
+    ((NSButton*)self.colorHarmonyButtons[i]).layer.backgroundColor =
+        [self shiftedColorHue:offsets[i] lighten:0].CGColor;
 }
 
 - (void)huePicked:(CGFloat)hue {
@@ -2341,25 +2589,122 @@
 }
 
 - (void)showRadialMenu:(NSButton*)sender {
-  NSMenu* menu = [[NSMenu alloc] initWithTitle:L(@"Menú radial")];
-  menu.font = ThemeFont(13, NSFontWeightRegular);
-  for (int i = 0; i < [self.canvas brushPresetCount]; ++i) {
-    NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:[self.canvas brushPresetNameAtIndex:i]
-                                                  action:@selector(radialPreset:)
-                                           keyEquivalent:@""];
-    item.tag = i;
-    item.target = self;
-    [menu addItem:item];
+  (void)sender;
+  if (self.radialOverlay) {
+    [self closeRadialMenu];
+    return;
   }
-  NSPoint p = NSMakePoint(0, sender.bounds.size.height + 6);
-  [menu popUpMenuPositioningItem:nil atLocation:p inView:sender];
+  NSView* host = self.canvas.superview;
+  if (!host) return;
+
+  RadialOverlay* overlay = [[RadialOverlay alloc] init];
+  overlay.translatesAutoresizingMaskIntoConstraints = NO;
+  overlay.wantsLayer = YES;
+  overlay.layer.backgroundColor = [NSColor colorWithWhite:0.11 alpha:0.18].CGColor;
+  __weak AppDelegate* weakSelf = self;
+  overlay.onClose = ^{ [weakSelf closeRadialMenu]; };
+  [host addSubview:overlay positioned:NSWindowAbove relativeTo:nil];
+  [NSLayoutConstraint activateConstraints:@[
+    [overlay.topAnchor constraintEqualToAnchor:host.topAnchor],
+    [overlay.bottomAnchor constraintEqualToAnchor:host.bottomAnchor],
+    [overlay.leadingAnchor constraintEqualToAnchor:host.leadingAnchor],
+    [overlay.trailingAnchor constraintEqualToAnchor:host.trailingAnchor],
+  ]];
+
+  NSView* wheel = [[NSView alloc] init];
+  wheel.wantsLayer = YES;
+  wheel.layer.backgroundColor = [NSColor.whiteColor colorWithAlphaComponent:0.97].CGColor;
+  wheel.layer.borderColor = ThemeBorder().CGColor;
+  wheel.layer.borderWidth = 1;
+  wheel.layer.cornerRadius = 180;
+  wheel.layer.shadowColor = NSColor.blackColor.CGColor;
+  wheel.layer.shadowOpacity = 0.22;
+  wheel.layer.shadowRadius = 30;
+  wheel.layer.shadowOffset = CGSizeMake(0, -18);
+  wheel.translatesAutoresizingMaskIntoConstraints = NO;
+  [overlay addSubview:wheel];
+  [NSLayoutConstraint activateConstraints:@[
+    [wheel.widthAnchor constraintEqualToConstant:360],
+    [wheel.heightAnchor constraintEqualToConstant:360],
+    [wheel.centerXAnchor constraintEqualToAnchor:overlay.centerXAnchor],
+    [wheel.centerYAnchor constraintEqualToAnchor:overlay.centerYAnchor constant:-16],
+  ]];
+
+  int count = MIN(8, [self.canvas brushPresetCount]);
+  CGFloat ring = 124;
+  for (int i = 0; i < count; ++i) {
+    CGFloat a = (CGFloat)i / 8.0 * M_PI * 2 - M_PI / 2;
+    BOOL on = i == self.lastPresetIndex;
+    RingButton* b = [RingButton buttonWithTitle:@"" target:self
+                                         action:@selector(radialPresetAtIndex:)];
+    b.tag = i;
+    b.frame = NSMakeRect(180 + ring * cos(a) - 36, 180 + ring * sin(a) - 36, 72, 72);
+    b.autoresizingMask = NSViewNotSizable;
+    b.bordered = NO;
+    b.wantsLayer = YES;
+    b.layer.cornerRadius = 36;
+    b.layer.borderWidth = 1;
+    b.layer.borderColor = (on ? ThemeAccent() : ThemeBorder()).CGColor;
+    b.layer.backgroundColor = (on ? ThemeAccentTint() : NSColor.whiteColor).CGColor;
+    b.accessibilityLabel = [self.canvas brushPresetNameAtIndex:i];
+    [wheel addSubview:b];
+
+    StrokePreview* p = [[StrokePreview alloc] initWithFrame:NSMakeRect(13, 9, 46, 22)];
+    p.strokeWidth = 2 + (i % 4) * 1.5;
+    p.soft = i % 3 == 0;
+    p.autoresizingMask = NSViewNotSizable;
+    [b addSubview:p];
+
+    NSTextField* name = [NSTextField labelWithString:[self.canvas brushPresetNameAtIndex:i]];
+    name.font = ThemeFont(9, NSFontWeightMedium);
+    name.textColor = ThemeInk();
+    name.alignment = NSTextAlignmentCenter;
+    name.lineBreakMode = NSLineBreakByWordWrapping;
+    name.maximumNumberOfLines = 2;
+    name.frame = NSMakeRect(5, 34, 62, 26);
+    name.autoresizingMask = NSViewNotSizable;
+    [b addSubview:name];
+  }
+
+  ConicDiscView* disc = [[ConicDiscView alloc] initWithFrame:NSMakeRect(105, 105, 150, 150)];
+  disc.autoresizingMask = NSViewNotSizable;
+  [wheel addSubview:disc];
+
+  NSView* chip = [[NSView alloc] initWithFrame:NSMakeRect(158, 128, 44, 44)];
+  chip.wantsLayer = YES;
+  chip.layer.backgroundColor = self.colorWell.color.CGColor;
+  chip.layer.cornerRadius = 22;
+  chip.layer.borderColor = NSColor.whiteColor.CGColor;
+  chip.layer.borderWidth = 3;
+  [wheel addSubview:chip];
+
+  NSString* meta = [NSString stringWithFormat:@"%d px · %d %%", (int)round(self.canvas.brushRadius * 2),
+                    (int)round(self.canvas.brushOpacity * 100)];
+  NSTextField* info = [NSTextField labelWithString:meta];
+  info.font = ThemeFont(10, NSFontWeightRegular);
+  info.textColor = ThemeMuted();
+  info.alignment = NSTextAlignmentCenter;
+  info.frame = NSMakeRect(128, 178, 104, 14);
+  [wheel addSubview:info];
+
+  self.radialOverlay = overlay;
+  [self.window makeFirstResponder:overlay];
 }
 
-- (void)radialPreset:(NSMenuItem*)sender {
+- (void)radialPresetAtIndex:(NSButton*)sender {
   [self.canvas applyBrushPresetAtIndex:(int)sender.tag];
   self.lastPresetIndex = sender.tag;
+  [self closeRadialMenu];
   [self syncControls];
   [self reloadBrushPanel];
+}
+
+- (void)closeRadialMenu {
+  NSView* overlay = self.radialOverlay;
+  if (!overlay) return;
+  self.radialOverlay = nil;
+  [overlay removeFromSuperview];
+  [self.window makeFirstResponder:self.canvas];
 }
 
 - (void)rebuildBrushCategories {
@@ -2709,11 +3054,14 @@
   self.inspectorScroll = scroll;
 
   [stack addArrangedSubview:[self label:L(@"PINCEL") size:10 mono:YES]];
-  NSPopUpButton* preset = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 220, 22) pullsDown:NO];
+  NSPopUpButton* preset = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 226, 26) pullsDown:NO];
   preset.target = self;
   preset.action = @selector(brushPresetChanged:);
   preset.accessibilityLabel = L(@"Preset de pincel");
-  [preset.widthAnchor constraintEqualToConstant:220].active = YES;
+  preset.controlSize = NSControlSizeSmall;
+  preset.font = ThemeFont(12, NSFontWeightRegular);
+  [preset.heightAnchor constraintEqualToConstant:26].active = YES;
+  [preset.widthAnchor constraintEqualToConstant:226].active = YES;
   self.presetPopup = preset;
   [stack addArrangedSubview:preset];
 
@@ -2721,9 +3069,13 @@
   presetRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
   presetRow.spacing = 6;
   NSButton* savePreset = [self textButton:L(@"Guardar…") action:@selector(savePreset:)];
-  savePreset.font = [NSFont systemFontOfSize:11];
+  savePreset.font = ThemeFont(11, NSFontWeightRegular);
+  [savePreset.widthAnchor constraintEqualToConstant:100].active = YES;
+  [savePreset.heightAnchor constraintEqualToConstant:24].active = YES;
   NSButton* deletePreset = [self textButton:L(@"Eliminar") action:@selector(deletePreset:)];
-  deletePreset.font = [NSFont systemFontOfSize:11];
+  deletePreset.font = ThemeFont(11, NSFontWeightRegular);
+  [deletePreset.widthAnchor constraintEqualToConstant:88].active = YES;
+  [deletePreset.heightAnchor constraintEqualToConstant:24].active = YES;
   self.presetDelete = deletePreset;
   [presetRow addArrangedSubview:savePreset];
   [presetRow addArrangedSubview:deletePreset];
@@ -2749,9 +3101,13 @@
   paperRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
   paperRow.spacing = 6;
   NSButton* loadPaper = [self textButton:L(@"Cargar papel…") action:@selector(loadPaper:)];
-  loadPaper.font = [NSFont systemFontOfSize:11];
+  loadPaper.font = ThemeFont(11, NSFontWeightRegular);
+  [loadPaper.widthAnchor constraintEqualToConstant:110].active = YES;
+  [loadPaper.heightAnchor constraintEqualToConstant:24].active = YES;
   NSButton* clearPaper = [self textButton:L(@"Quitar papel") action:@selector(clearPaper:)];
-  clearPaper.font = [NSFont systemFontOfSize:11];
+  clearPaper.font = ThemeFont(11, NSFontWeightRegular);
+  [clearPaper.widthAnchor constraintEqualToConstant:96].active = YES;
+  [clearPaper.heightAnchor constraintEqualToConstant:24].active = YES;
   self.paperDelete = clearPaper;
   [paperRow addArrangedSubview:loadPaper];
   [paperRow addArrangedSubview:clearPaper];
@@ -2784,12 +3140,12 @@
 
   NSTextField* curveHint =
       [NSTextField labelWithString:L(@"Arrastra los puntos · doble clic añade · ⌥ clic quita")];
-  curveHint.font = [NSFont systemFontOfSize:9];
-  curveHint.textColor = [NSColor secondaryLabelColor];
+  curveHint.font = ThemeFont(9, NSFontWeightRegular);
+  curveHint.textColor = ThemeFaint();
   [stack addArrangedSubview:curveHint];
 
   NSButton* curveReset = [self textButton:L(@"Restablecer curva") action:@selector(curveReset:)];
-  curveReset.font = [NSFont systemFontOfSize:11];
+  curveReset.font = ThemeFont(11, NSFontWeightRegular);
   [stack addArrangedSubview:curveReset];
 
   NSBox* sepFill = [NSBox new];
@@ -2841,25 +3197,7 @@
   [sep2.heightAnchor constraintEqualToConstant:1].active = YES;
   [sep2.widthAnchor constraintEqualToConstant:228].active = YES;
   [stack addArrangedSubview:sep2];
-  [stack addArrangedSubview:[self label:L(@"HISTORIAL") size:10 mono:YES]];
-  NSScrollView* historyScroll = [[NSScrollView alloc] init];
-  historyScroll.hasVerticalScroller = YES;
-  historyScroll.drawsBackground = NO;
-  historyScroll.translatesAutoresizingMaskIntoConstraints = NO;
-  [historyScroll.heightAnchor constraintEqualToConstant:110].active = YES;
-  [historyScroll.widthAnchor constraintEqualToConstant:220].active = YES;
-  self.historyStack = [[NSStackView alloc] init];
-  self.historyStack.orientation = NSUserInterfaceLayoutOrientationVertical;
-  self.historyStack.alignment = NSLayoutAttributeLeading;
-  self.historyStack.spacing = 1;
-  self.historyStack.translatesAutoresizingMaskIntoConstraints = NO;
-  FlippedView* historyDoc = [[FlippedView alloc] initWithFrame:NSMakeRect(0, 0, 212, 110)];
-  [historyDoc addSubview:self.historyStack];
-  [self.historyStack.topAnchor constraintEqualToAnchor:historyDoc.topAnchor].active = YES;
-  [self.historyStack.leadingAnchor constraintEqualToAnchor:historyDoc.leadingAnchor].active = YES;
-  [self.historyStack.widthAnchor constraintEqualToConstant:212].active = YES;
-  historyScroll.documentView = historyDoc;
-  [stack addArrangedSubview:historyScroll];
+  // El historial vive en la pestaña del panel derecho; aquí se duplicaba vacío.
 
   NSBox* sepH = [NSBox new];
   sepH.title = @"";
@@ -3786,7 +4124,7 @@
 }
 
 - (void)showPreferences:(id)sender {
-  NSWindow* w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 560, 380)
+  NSWindow* w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 560, 300)
                                             styleMask:NSWindowStyleMaskTitled |
                                                       NSWindowStyleMaskClosable
                                               backing:NSBackingStoreBuffered
@@ -3800,14 +4138,14 @@
   NSTextField* title = [NSTextField labelWithString:L(@"Preferencias")];
   title.font = ThemeSerif(22);
   title.textColor = ThemeInk();
-  title.frame = NSMakeRect(18, 324, 400, 30);
+  title.frame = NSMakeRect(18, 246, 400, 30);
   [content addSubview:title];
 
   NSTextField* sub = [NSTextField labelWithString:
       L(@"Ajustes de la aplicación. Los atajos se guardan al salir del campo.")];
   sub.font = ThemeFont(11, NSFontWeightRegular);
   sub.textColor = ThemeMuted();
-  sub.frame = NSMakeRect(18, 304, 460, 18);
+  sub.frame = NSMakeRect(18, 226, 460, 18);
   [content addSubview:sub];
 
   NSMutableArray<ChipButton*>* tabs = [NSMutableArray array];
@@ -3816,7 +4154,7 @@
     ChipButton* tab = [ChipButton buttonWithTitle:tabNames[i] target:self
                                            action:@selector(prefsTabPressed:)];
     tab.tag = (NSInteger)i;
-    tab.frame = NSMakeRect(18 + (CGFloat)i * 116, 264, 110, 30);
+    tab.frame = NSMakeRect(18 + (CGFloat)i * 116, 186, 110, 30);
     tab.chipRadius = 9;
     tab.chipFontSize = 12;
     tab.chipPadding = 12;
@@ -3825,7 +4163,7 @@
     [tabs addObject:tab];
   }
 
-  NSView* body = [[NSView alloc] initWithFrame:NSMakeRect(12, 12, 536, 240)];
+  NSView* body = [[NSView alloc] initWithFrame:NSMakeRect(12, 12, 536, 164)];
   body.wantsLayer = YES;
   body.layer.backgroundColor = ThemeCard().CGColor;
   body.layer.cornerRadius = 18;
@@ -3838,9 +4176,9 @@
   NSTextField* langLabel = [NSTextField labelWithString:L(@"Idioma")];
   langLabel.font = ThemeFont(12, NSFontWeightMedium);
   langLabel.textColor = ThemeInkSoft();
-  langLabel.frame = NSMakeRect(16, 150, 120, 20);
+  langLabel.frame = NSMakeRect(16, 104, 120, 20);
   [gv addSubview:langLabel];
-  NSPopUpButton* lang = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(150, 146, 200, 28)];
+  NSPopUpButton* lang = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(150, 100, 200, 28)];
   [lang addItemsWithTitles:@[ @"Español", @"English" ]];
   NSString* current = [NSUserDefaults.standardUserDefaults stringForKey:@"language"] ?: @"es";
   [lang selectItemWithTag:[current isEqualToString:@"en"] ? 1 : 0];
@@ -3858,12 +4196,12 @@
   NSTextField* paperLabel = [NSTextField labelWithString:L(@"Textura de papel")];
   paperLabel.font = ThemeFont(12, NSFontWeightMedium);
   paperLabel.textColor = ThemeInkSoft();
-  paperLabel.frame = NSMakeRect(16, 100, 120, 20);
+  paperLabel.frame = NSMakeRect(16, 56, 120, 20);
   [gv addSubview:paperLabel];
 
   ChipButton* loadPaperPrefs = [ChipButton buttonWithTitle:L(@"Cargar papel…")
                                                     target:self action:@selector(loadPaper:)];
-  loadPaperPrefs.frame = NSMakeRect(150, 96, 116, 28);
+  loadPaperPrefs.frame = NSMakeRect(150, 52, 116, 28);
   loadPaperPrefs.chipFontSize = 12;
   loadPaperPrefs.chipPadding = 10;
   loadPaperPrefs.chipRadius = 9;
@@ -3872,7 +4210,7 @@
 
   ChipButton* clearPaperPrefs = [ChipButton buttonWithTitle:L(@"Quitar papel")
                                                      target:self action:@selector(clearPaper:)];
-  clearPaperPrefs.frame = NSMakeRect(272, 96, 108, 28);
+  clearPaperPrefs.frame = NSMakeRect(272, 52, 108, 28);
   clearPaperPrefs.chipFontSize = 12;
   clearPaperPrefs.chipPadding = 10;
   clearPaperPrefs.chipRadius = 9;
@@ -3884,7 +4222,7 @@
   NSView* kv = [[NSView alloc] initWithFrame:body.bounds];
   kv.hidden = YES;
   [body addSubview:kv];
-  NSScrollView* scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(14, 52, 508, 176)];
+  NSScrollView* scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(14, 52, 508, 96)];
   scroll.hasVerticalScroller = YES;
   scroll.drawsBackground = NO;
   NSStackView* rows = [[NSStackView alloc] init];
@@ -4000,15 +4338,71 @@
 }
 
 - (void)showHelp:(id)sender {
-  NSAlert* alert = [[NSAlert alloc] init];
-  alert.messageText = @"Atajos y gestos";
-  alert.informativeText =
-      @"B pincel · N lápiz · E borrador · G relleno · L línea · R rectángulo · O elipse\n"
-       "I cuentagotas · H mano · M marco · Q lazo · W varita · T transformar\n"
+  (void)sender;
+  NSWindow* w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 566, 286)
+                                            styleMask:NSWindowStyleMaskTitled
+                                              backing:NSBackingStoreBuffered
+                                                defer:NO];
+  w.title = L(@"Atajos y gestos");
+  w.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+  NSView* content = w.contentView;
+  content.wantsLayer = YES;
+  content.layer.backgroundColor = ThemeApp().CGColor;
+
+  NSTextField* title = [NSTextField labelWithString:L(@"Atajos y gestos")];
+  title.font = ThemeSerif(21);
+  title.textColor = ThemeInk();
+  title.frame = NSMakeRect(20, 230, 500, 28);
+  [content addSubview:title];
+
+  NSView* card = [[NSView alloc] initWithFrame:NSMakeRect(12, 60, 542, 156)];
+  card.wantsLayer = YES;
+  card.layer.backgroundColor = ThemeCard().CGColor;
+  card.layer.cornerRadius = 18;
+  card.layer.borderWidth = 1;
+  card.layer.borderColor = ThemeBorder().CGColor;
+  [content addSubview:card];
+
+  NSTextField* body = [NSTextField labelWithString:
+      @"B pincel · N lápiz · E borrador · G relleno · L línea\n"
+       "R rectángulo · O elipse · I cuentagotas · H mano · M marco\n"
+       "Q lazo · W varita · T transformar · X intercambiar colores\n"
        "⌘Z/⌘⇧Z deshacer y rehacer · ⌘A/⌘D seleccionar y deseleccionar\n"
        "⇧⌘I invertir · ⌘K recortar · ⌘S guardar · ⌘O abrir · ⇧⌘E exportar\n"
-       "⌥ o espacio + arrastrar mueve · rueda o pellizco zoom · ⌘0 ajustar";
-  [alert runModal];
+       "⌥ o espacio + arrastrar mueve · rueda o pellizco zoom · ⌘0 ajustar\n\n"
+       "Clic derecho en el lienzo abre el menú radial de herramientas."];
+  body.font = [NSFont monospacedSystemFontOfSize:11 weight:NSFontWeightRegular];
+  body.textColor = ThemeInkSoft();
+  body.frame = NSMakeRect(18, 18, 506, 120);
+  body.lineBreakMode = NSLineBreakByWordWrapping;
+  body.maximumNumberOfLines = 0;
+  [card addSubview:body];
+
+  ChipButton* ok = [ChipButton buttonWithTitle:L(@"Entendido") target:self
+                                       action:@selector(closeHelpSheet:)];
+  ok.chipFontSize = 12;
+  ok.chipPadding = 14;
+  ok.chipRadius = 9;
+  ok.fillColor = ThemeInk();
+  ok.activeFillColor = ThemeInk();
+  ok.chipTextColor = NSColor.whiteColor;
+  ok.activeTextColor = NSColor.whiteColor;
+  ok.chipBorderColor = NSColor.clearColor;
+  ok.activeBorderColor = NSColor.clearColor;
+  ok.keyEquivalent = @"\r";
+  ok.frame = NSMakeRect(446, 16, 108, 30);
+  ok.accessibilityLabel = L(@"Cerrar ayuda");
+  [content addSubview:ok];
+
+  self.helpSheet = w;
+  [self.window beginSheet:w completionHandler:nil];
+  [w makeFirstResponder:ok];
+}
+
+- (void)closeHelpSheet:(id)sender {
+  (void)sender;
+  if (self.helpSheet) [self.window endSheet:self.helpSheet];
+  self.helpSheet = nil;
 }
 
 - (void)transformAction:(id)sender {
@@ -4075,6 +4469,14 @@
   self.wandToleranceSlider.doubleValue = self.canvas.wandTolerance * 100.0;
   BOOL wand = self.canvas.tool == CanvasToolWand;
   self.wandToleranceSlider.enabled = wand;
+}
+
+- (void)tintSlidersIn:(NSView*)root {
+  for (NSView* v in root.subviews) {
+    if ([v isKindOfClass:NSSlider.class] && [v respondsToSelector:@selector(setTrackFillColor:)])
+      [(NSSlider*)v setTrackFillColor:ThemeAccent()];
+    [self tintSlidersIn:v];
+  }
 }
 
 - (void)syncControls {
@@ -4217,6 +4619,7 @@
   self.hueLabel.stringValue = [NSString stringWithFormat:L(@"Tono %.0f°"), h * 359.0];
   self.wheel.color = c;
   [self.wheel setNeedsDisplay:YES];
+  [self syncColorModes];
 }
 
 - (void)colorComponentChanged:(NSSlider*)sender {

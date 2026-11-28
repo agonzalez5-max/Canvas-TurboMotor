@@ -2209,13 +2209,34 @@ static NSColor* colorFromColor(Color c) {
 }
 
 - (void)drawHud {
+  CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
   NSString* text = [NSString stringWithFormat:@"%@   %.0f%%", [self toolName], _zoom * 100.0];
+  NSString* metrics = [NSString
+      stringWithFormat:@"p95 %.1f ms · %.0f evt/s · %.1f MB", _stats.p95FrameMs(),
+                       _stats.eventsPerSecond(), [self tileCount] * 0.25];
   NSDictionary* attrs = @{
     NSFontAttributeName : [NSFont monospacedSystemFontOfSize:11 weight:NSFontWeightSemibold],
-    NSForegroundColorAttributeName : ThemeInkSoft(),
-    NSBackgroundColorAttributeName : [NSColor colorWithWhite:1.0 alpha:0.82],
+    NSForegroundColorAttributeName : ThemeInk(),
   };
-  [text drawAtPoint:NSMakePoint(14, self.bounds.size.height - 132) withAttributes:attrs];
+  NSDictionary* metricsAttrs = @{
+    NSFontAttributeName : [NSFont monospacedSystemFontOfSize:10 weight:NSFontWeightRegular],
+    NSForegroundColorAttributeName : ThemeInkSoft(),
+  };
+
+  // El HUD va sobre la ilustración: una pastilla clara lo mantiene legible.
+  CGFloat w = MAX([text sizeWithAttributes:attrs].width,
+                  [metrics sizeWithAttributes:metricsAttrs].width) + 22;
+  CGFloat bottom = self.bounds.size.height - 150;
+  NSRect pill = NSMakeRect(12, bottom, w, 46);
+  NSBezierPath* box = [NSBezierPath bezierPathWithRoundedRect:pill xRadius:11 yRadius:11];
+  [[NSColor colorWithSRGBRed:0.984 green:0.976 blue:0.949 alpha:0.9] setFill];
+  [box fill];
+  [ThemeBorderSoft() setStroke];
+  box.lineWidth = 1;
+  [box stroke];
+
+  [text drawAtPoint:NSMakePoint(23, bottom + 9) withAttributes:attrs];
+  [metrics drawAtPoint:NSMakePoint(23, bottom + 25) withAttributes:metricsAttrs];
 
   if (getenv("CSP_DIAG")) {
     const char* mode = _gpu ? "GPU" : "CPU";
@@ -2226,19 +2247,9 @@ static NSColor* colorFromColor(Color c) {
       NSForegroundColorAttributeName : ThemeInkSoft(),
       NSBackgroundColorAttributeName : [NSColor colorWithWhite:1.0 alpha:0.82],
     };
-    [diag drawAtPoint:NSMakePoint(14, self.bounds.size.height - 100) withAttributes:diagAttrs];
+    [diag drawAtPoint:NSMakePoint(14, bottom + 52) withAttributes:diagAttrs];
   }
-
-  NSString* metrics = [NSString
-      stringWithFormat:@"p95 %.1f ms · %.0f evt/s · %.1f MB", _stats.p95FrameMs(),
-                       _stats.eventsPerSecond(), [self tileCount] * 0.25];
-  NSDictionary* metricsAttrs = @{
-    NSFontAttributeName : [NSFont monospacedSystemFontOfSize:10 weight:NSFontWeightRegular],
-    NSForegroundColorAttributeName : ThemeInkSoft(),
-    NSBackgroundColorAttributeName : [NSColor colorWithWhite:1.0 alpha:0.82],
-  };
-  [metrics drawAtPoint:NSMakePoint(14, self.bounds.size.height - 116) withAttributes:metricsAttrs];
-  (void)0;
+  (void)ctx;
 }
 
 #pragma mark - Entrada
@@ -2269,6 +2280,10 @@ static NSColor* colorFromColor(Color c) {
 - (void)beginPan:(NSEvent*)event {
   _panning = YES;
   _panLast = [self convertPoint:event.locationInWindow fromView:nil];
+}
+
+- (void)rightMouseDown:(NSEvent*)event {
+  if (self.onRadialMenu) self.onRadialMenu(event);
 }
 
 - (void)mouseDown:(NSEvent*)event {

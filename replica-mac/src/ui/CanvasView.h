@@ -43,6 +43,7 @@ typedef NS_ENUM(NSInteger, CanvasTool) {
 @property(nonatomic, copy) void (^onColorPicked)(NSColor* color);
 @property(nonatomic, copy) void (^onSelectionChanged)(void);
 @property(nonatomic, copy) void (^onHistoryChanged)(void);
+@property(nonatomic, copy) void (^onRadialMenu)(NSEvent* event);
 
 // Pincel activo.
 @property(nonatomic, readonly) CGFloat brushRadius;
