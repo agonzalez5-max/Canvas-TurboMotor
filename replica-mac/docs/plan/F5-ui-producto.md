@@ -185,8 +185,9 @@ adaptan a la app real.
   sus filas en una lista desplazable.
 - Las hojas de filtros no existen como tales: los filtros viven en el inspector con su
   desplegable y sus parámetros.
+- La hoja de configuración de la barra crece con su lista (todas las herramientas caben sin
+  recortar «Transformar»), con casillas tintadas y título en serif.
 
 ### Pendiente de esta fase
 
-- Repaso de la hoja de herramientas largas (pulsación larga en el raíl).
 - Gate real con tableta.

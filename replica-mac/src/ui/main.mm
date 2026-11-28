@@ -3785,7 +3785,7 @@
 - (void)configureToolbar:(id)sender {
   (void)sender;
   NSArray<NSString*>* names = [self toolNamesForTags];
-  CGFloat sheetHeight = 60 + 30 * names.count + 54;
+  CGFloat sheetHeight = 150 + 30 * names.count;
   NSWindow* w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 320, sheetHeight)
                                             styleMask:NSWindowStyleMaskTitled
                                               backing:NSBackingStoreBuffered
@@ -3797,7 +3797,7 @@
   content.layer.backgroundColor = ThemeApp().CGColor;
 
   NSTextField* heading = [NSTextField labelWithString:L(@"Barra de herramientas")];
-  heading.font = ThemeFont(19, NSFontWeightBold);
+  heading.font = ThemeSerif(21);
   heading.textColor = ThemeInk();
   heading.frame = NSMakeRect(20, sheetHeight - 40, 280, 26);
   [content addSubview:heading];
@@ -3809,7 +3809,7 @@
   note.lineBreakMode = NSLineBreakByTruncatingTail;
   [content addSubview:note];
 
-  CGFloat cardH = sheetHeight - 118;
+  CGFloat cardH = sheetHeight - 140;
   NSView* card = [[NSView alloc] initWithFrame:NSMakeRect(12, 48, 296, cardH)];
   card.wantsLayer = YES;
   card.layer.backgroundColor = ThemeCard().CGColor;
@@ -3821,13 +3821,14 @@
   NSScrollView* scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 296, cardH)];
   scroll.hasVerticalScroller = YES;
   scroll.drawsBackground = NO;
-  FlippedView* doc = [[FlippedView alloc] initWithFrame:NSMakeRect(0, 0, 296, 30 * names.count + 12)];
+  FlippedView* doc = [[FlippedView alloc] initWithFrame:NSMakeRect(0, 0, 296, 30 * names.count + 8)];
   scroll.documentView = doc;
   [card addSubview:scroll];
 
   for (NSUInteger i = 0; i < names.count; ++i) {
     CGFloat y = 8 + 30 * i;
     NSButton* b = [self checkbox:L(names[i]) action:@selector(toolSwitchChanged:)];
+    b.contentTintColor = ThemeAccent();
     b.tag = (NSInteger)i;
     b.frame = NSMakeRect(14, y, 240, 22);
     BOOL visible = YES;
