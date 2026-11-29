@@ -100,7 +100,7 @@ ni su nombre ni el de su fabricante:
 Las cadenas y los nombres codificados son, por tanto, **adaptados**, no literales. Quedan siglas
 cortas de subsistema (`BV`, `UX`, `SC`…) en las listas y palabras de concepto que no vienen del nombre
 (`ClipPlane`, `MotionClip`). Los extractos no compilan: los nombres que empiezan por dígito
-(`3DCOpenGLRenderer`) siguen así. El texto es una reconstrucción; la licencia MIT cubre la
+(`3DCOpenGLRenderer`) siguen así. El texto es una reconstrucción; la licencia MIT de este repositorio cubre la
 reconstrucción y los documentos, no la aplicación de la que salen.
 
 ## 🔁 Cómo continuar / reproducir
