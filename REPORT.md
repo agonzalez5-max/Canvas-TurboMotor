@@ -209,7 +209,7 @@ Fábricas: `ToolFactory` → `BrushToolFactory`, `FillToolFactory`, `VectorToolF
 |---|---|
 | `REPORT.md` | Este informe |
 | `herramientas.json` | Las 66 herramientas MCP de IDA |
-| `nombres.tsv` / `nombres_legibles.tsv` | 128 341 símbolos (crudos + demangled) |
+| `nombres.tsv` / `nombres_legibles.tsv` | 128 341 símbolos (crudos y legibles) |
 | `cadenas.txt` | 54 745 cadenas |
 | `clases.txt` | 2 084 clases de `Motor` |
 | `funciones_virtuales.tsv` | tabla clase→vtable (2 543 clases) |
