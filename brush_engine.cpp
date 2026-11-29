@@ -1,4 +1,4 @@
-// brush_engine.cpp — prototipo educativo (clean-room) que prueba los conceptos
+// brush_engine.cpp — prototipo (clean-room) que prueba los conceptos
 // extraídos de la aplicación de referencia.
 //
 // Mapeo conceptual → clase estudiada:

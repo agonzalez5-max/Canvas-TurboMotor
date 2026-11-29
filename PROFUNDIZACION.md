@@ -1,6 +1,6 @@
 # Profundización completa por subsistemas
 
-> Estudio educativo de la aplicación de referencia (`Motor`).
+> Estudio de la aplicación de referencia (`Motor`).
 > Extiende [`FUNCIONALIDAD.md`](FUNCIONALIDAD.md) con el detalle de jerarquías, layouts y algoritmos de cada subsistema.
 
 ---

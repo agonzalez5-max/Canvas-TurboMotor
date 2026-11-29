@@ -96,19 +96,3 @@ Definiciones C de las clases, con tamaño y offsets:
 | `extraer_lote.py` | extrae una lista de direcciones |
 | `analizar_clases.py` | recorre jerarquías y tablas virtuales de todas las clases |
 | `volcar_nombres.py` / `volcar_cadenas.py` | vuelca nombres y cadenas |
-
----
-
-## 🔁 Cómo continuar / reproducir
-
-1. **Conectar**: levanta el servicio en `127.0.0.1:13337` y comprueba que responde con
-   `python3 puente.py tools/call '{"name":"server_health","arguments":{}}'`.
-2. **Añadir una clase nueva**: `aplicar_tipos.py <header.h> <elementos.tsv>` con el formato
-   `addr<TAB>signature<TAB>name`.
-3. **Extraer algo**: `python3 extraer_lote.py <archivo.txt>` (líneas `label<TAB>addr`).
-4. Lo que tipes o renombres queda en la base; guárdala para conservarlo.
-
-## ⚠️ Nota
-
-Material educativo. Los extractos y los nombres de clase pertenecen al autor de la aplicación de la
-que salen.

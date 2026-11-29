@@ -11,7 +11,7 @@
   <rect x="0" y="0" width="1020" height="1420" fill="#f5f7fa"/>
 
   <text x="510" y="38" text-anchor="middle" font-size="24" font-weight="bold" fill="#1a2634">Motor de lienzo — aplicación de referencia (espacio de nombres Motor)</text>
-  <text x="510" y="62" text-anchor="middle" font-size="14" fill="#546e7a">Flujo de inicio a fin · reconstrucción educativa del motor</text>
+  <text x="510" y="62" text-anchor="middle" font-size="14" fill="#546e7a">Flujo de inicio a fin · reconstrucción del motor</text>
 
   <!-- ============ STAGE 0: PERSISTENCIA ============ -->
   <rect x="70" y="100" width="880" height="112" rx="12" fill="#607d8b"/>

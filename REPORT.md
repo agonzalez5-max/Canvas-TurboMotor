@@ -1,6 +1,6 @@
 # Estudio del motor de canvas/pincel — aplicación de referencia 1.5
 
-> Trabajo educativo. Lectura estática del binario macOS arm64 a través de un servicio local de análisis en `127.0.0.1:13337`.
+> Lectura estática del binario macOS arm64 a través del servicio local en `127.0.0.1:13337`.
 
 ## 1. Entorno y binario
 
