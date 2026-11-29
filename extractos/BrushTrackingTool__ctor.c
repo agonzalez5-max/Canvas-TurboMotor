@@ -9,7 +9,7 @@ __int64 __fastcall BrushTrackingTool__ctor(BrushTrackingTool *this)
   *(_OWORD *)(v2 + 856) = 0u;
   sub_1020CD770(a1: v2 + 872);
   sub_1021B03A0(a1: &this->m_dispatcher);
-  j_PWBrushTrackingCollect__ctor(this: (BrushTrackingCollect *)&this->m_tracking);
+  j_BrushTrackingCollect__ctor(this: (BrushTrackingCollect *)&this->m_tracking);
   *(_OWORD *)&this->f3F8[5] = 0u;
   qword_104CB31C8 = (__int64)this;
   HIDWORD(this->f08[4]) = 0;

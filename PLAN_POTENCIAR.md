@@ -162,7 +162,7 @@ display:  lineal → aplicar TRC → matriz → espacio del monitor (perfil ICC)
 print:    working space → CMYK vía perfil ICC (lcms2)
 ```
 - Biblioteca: **lcms2** (estándar de facto) o equivalentes.
-- Guardar el perfil embebido en el `.clip` (los chunks de Serializacion ya permiten etiquetarlo).
+- Guardar el perfil embebido en el `.ctm` (los chunks de Serializacion ya permiten etiquetarlo).
 
 **Esfuerzo**: medio-alto · **Depende de**: 9 (lineal), y afecta a todo el pipeline.
 

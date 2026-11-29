@@ -27,7 +27,7 @@ Correspondencia entre cada subsistema leído y su equivalente en la reescritura 
 | 20 | `ToolManager` / `ToolVariant` | gestor de herramientas | `ToolManager` + variantes (pincel/lápiz/aerógrafo) |
 | 21 | `ToolBar` / `ToolBarButton` | barra de herramientas | toolbar HTML (botones) |
 | 22 | `ToolOptionControl` / `ToolCursorSetting` / `ToolPreview` | panel de opciones + cursor + preview | panel lateral + cursor circular + preview del pincel |
-| 23 | `DataStream` / `DocumentOpenDB` (`.clip`) | serialización | `Serializer` (guardar/cargar JSON del proyecto) + export PNG |
+| 23 | `DataStream` / `DocumentOpenDB` (`.ctm`) | serialización | `Serializer` (guardar/cargar JSON del proyecto) + export PNG |
 | 24 | `BrushDrawUnit` (hilos) | render paralelo | (web: single-thread; documentado como extensión futura a Web Workers) |
 | 25 | `3DCOpenGLRenderer` (batching) | batching GPU | composición de capas en canvas (el navegador bachea) |
 

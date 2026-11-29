@@ -15,8 +15,8 @@
 
   <!-- ============ STAGE 0: PERSISTENCIA ============ -->
   <rect x="70" y="100" width="880" height="112" rx="12" fill="#607d8b"/>
-  <text x="90" y="128" font-size="17" font-weight="bold" fill="#fff">0 · PERSISTENCIA — cargar/guardar documento (.clip)</text>
-  <text x="90" y="152" font-size="13.5" fill="#eef3f6">Documento .clip  ⇄  Serializacion::serialize::C*  (formato chunk/cell + serialize_traits con etiquetas por campo)</text>
+  <text x="90" y="128" font-size="17" font-weight="bold" fill="#fff">0 · PERSISTENCIA — cargar/guardar documento (.ctm)</text>
+  <text x="90" y="152" font-size="13.5" fill="#eef3f6">Documento .ctm  ⇄  Serializacion::serialize::C*  (formato chunk/cell + serialize_traits con etiquetas por campo)</text>
   <text x="90" y="172" font-size="13.5" fill="#eef3f6">DataStream (buffer 64 KB) · ExportStream / ImportStream · DocumentOpenDB</text>
   <text x="90" y="192" font-size="13.5" fill="#d6e3e9">→ construye el árbol Element (Layer / Canvas / CanvasItem*)</text>
 

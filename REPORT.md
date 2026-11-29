@@ -7,8 +7,8 @@
 | Dato | Valor |
 |---|---|
 | Aplicación | de referencia (comercial, macOS arm64); prefijos internos eliminados |
-| Binario | `/Applications/CLIP STUDIO 1.5/App/CLIP STUDIO PAINT.app/Contents/MacOS/CLIP STUDIO PAINT` |
-| Base de datos IDA | `CLIP STUDIO PAINT.i64` |
+| Binario | `/Applications/CanvasTurboMotor 1.5/App/CanvasTurboMotor.app/Contents/MacOS/CanvasTurboMotor` |
+| Base de datos IDA | `CanvasTurboMotor.i64` |
 | Arquitectura | **arm64** (Apple Silicon), little-endian, Itanium ABI (C++) |
 | Image base | `0x100000000` |
 | Image size | `0x4d99d88` (~81 MB) |
@@ -27,7 +27,7 @@ El binario está **stripped**: la lógica propia (el motor de pintura) queda en 
 |---|---|
 | `Motor` (prefijo `PW*`) | **Motor** (modelo, render, herramientas, capas, filtros). |
 | `Motor::Interfaz` (prefijo `UR*`) | **UI** (controllers, vistas, sliders, popups). |
-| `Motor::Serializacion` (prefijo `OD*`) | **Persistencia/serialización** (formato `.clip` = C). |
+| `Motor::Serializacion` (prefijo `OD*`) | **Persistencia/serialización** (formato `.ctm` = C). |
 | `TresDCore` (antes `C3D*`) | Motor **3D** (mallas, materiales, texturas). |
 | `boost` / `std` | Infraestructura (shared_ptr, function, threads, contenedores). |
 
@@ -165,7 +165,7 @@ CanvasView     → View                          (vista genérica; 122 vfuncs)
 Canvas         → Element                        (elemento de documento "canvas")
 CanvasNode     → Element
 CanvasItemBase → Element                        (base de items dentro del canvas)
- └── CanvasItemImage/Movie/Audio/3DCharacter/3DRoom/3DSmallObject/ClipProject/Pose/...
+ └── CanvasItemImage/Movie/Audio/3DCharacter/3DRoom/3DSmallObject/CanvasProject/Pose/...
 ```
 
 - El canvas es **OpenGL** (`CanvasOpenGLView`, `3DCOpenGLRenderer`, `3DCOpenGLShaderManager`, …).
@@ -189,7 +189,7 @@ Fábricas: `ToolFactory` → `BrushToolFactory`, `FillToolFactory`, `VectorToolF
 
 ## 7. Hallazgos clave (resumen)
 
-1. **Espacios de nombre**: `Motor` (motor), `Interfaz` (UI), `Serializacion` (serialización `.clip`), `TresD` (3D). Los prefijos cortos se eliminaron; los espacios agrupan sin estorbar.
+1. **Espacios de nombre**: `Motor` (motor), `Interfaz` (UI), `Serializacion` (serialización `.ctm`), `TresD` (3D). Los prefijos cortos se eliminaron; los espacios agrupan sin estorbar.
 2. **El pincel es vectorial**: `BrushDraw` hereda de `VectorDraw`.
 3. **Estampa + composición**: `BrushDraw` (dab) → `BrushComposite` (blend) → `BrushOffscreenSet` (buffers) → canvas.
 4. **Multihilo**: `BrushDrawUnit` se rasteriza en un `boost::thread` paralelo.
@@ -376,7 +376,7 @@ El constructor además registra un **puntero global** (`qword_104CB31C8` = la he
 ```c
 // BrushToolStroke__ctor: el trazo crea su renderizador
 v3 = (BrushDraw *)operator new(0x270u);   // BrushDraw = 624 B
-j_PWBrushDraw__ctor(v3);
+j_BrushDraw__ctor(v3);
 sub_1028EBA30(&this->m_draw, v3);            // m_draw = shared_ptr<BrushDraw>
 
 // BrushTrackingTool__OnStroke: máquina de estados de captura
@@ -424,7 +424,7 @@ CanvasView (864 B)    → View                          (VISTA base)
 Canvas (400 B)        → Element                       (elemento "canvas" del documento)
 CanvasNode (296 B)    → Element                       (nodo del árbol del canvas)
 CanvasItemBase (576 B)→ Element                       (base de los items dentro del canvas)
- └── CanvasItemImage / Movie / Audio / 3DCharacter / 3DRoom / 3DSmallObject / ClipProject / Pose / ...
+ └── CanvasItemImage / Movie / Audio / 3DCharacter / 3DRoom / 3DSmallObject / CanvasProject / Pose / ...
 ```
 
 ### Pipeline de render (GPU)
@@ -580,16 +580,16 @@ Interpretación: el "wet edge"/acuarela se modela como **acumulación de pigment
 - `LayerRender::Render` (16.7 KB) es el **bucle principal de composición**: itera el contenido de la capa, obtiene mezcla/opacidad/transformación vía métodos de `Layer` (`sub_10257xxxx`) y compone con funciones raster de bajo nivel (`sub_1036xxxx`).
 - Los **modos de mezcla** son clases `Composite*` con matrices de color (el de grises convierte a luminosidad). El motor separa "composición" (qué se mezcla) de "filtro" (procesado raster por pasadas).
 
-### 20.3 Serialización (formato `.clip` / Serializacion)
+### 20.3 Serialización (formato `.ctm` / Serializacion)
 
 | Clase | Tamaño | Rol |
 |---|---|---|
 | `DataStream` | ~72 B (10 vfuncs) | **stream de bytes buffered** (buffer de **64 KB = 0x10000**); primitivas read/write/seek |
 | `ExportStream` / `ImportStream` | ~32 B | envoltorios de export/import; lanzan `Exception` si el stream falla |
-| `DocumentOpenDB` | ~16 B | abre la **base de datos `.clip`** |
+| `DocumentOpenDB` | ~16 B | abre la **base de datos `.ctm`** |
 | `Serializacion::serialize::CImporterT<T>` / `CChunkCellImporterT<T>` / `CChunkCellIgnoreT<T>` | — | importación **por chunks/celdas** (plantillas) |
 
-- El formato `.clip` es **chunk/cell + traits**: cada objeto define `serialize_traits<T>` con **etiquetas** por campo (vimos `kSerializeLabelOpacity`), de modo que la serialización es un mapa clave→valor de chunks, tolerante a versiones (los `CChunkCellIgnoreT` ignoran celdas desconocidas).
+- El formato `.ctm` es **chunk/cell + traits**: cada objeto define `serialize_traits<T>` con **etiquetas** por campo (vimos `kSerializeLabelOpacity`), de modo que la serialización es un mapa clave→valor de chunks, tolerante a versiones (los `CChunkCellIgnoreT` ignoran celdas desconocidas).
 - El stream base maneja un buffer de 64 KB, y las capas/documento se guardan como chunks etiquetados.
 
 ## 21. Resumen de la sesión (estado final)
@@ -597,7 +597,7 @@ Interpretación: el "wet edge"/acuarela se modela como **acumulación de pigment
 **99 funciones tipadas y renombradas**, ~35 estructuras, y cobertura arquitectónica completa:
 
 ```
-Documento .clip (Serializacion C chunks) ⇄ DataStream/DocumentOpenDB
+Documento .ctm (Serializacion C chunks) ⇄ DataStream/DocumentOpenDB
   └── árbol de elementos (Element) → capas (Layer/LayerComp) + canvas (Canvas/items)
         └── LayerRender (composición por capas, modos de mezcla Composite*)
 Pincel (BrushDraw + punta BrushStyle + dinámica BrushParameterEffector ×15

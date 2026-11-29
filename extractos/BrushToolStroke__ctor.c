@@ -14,7 +14,7 @@ __int64 __fastcall BrushToolStroke__ctor(BrushToolStroke *this)
   this->f18[9] = 0;
   LODWORD(this->fC0[11]) = 0;
   v3 = (BrushDraw *)operator new(__sz: 0x270u);
-  j_PWBrushDraw__ctor(this: v3);
+  j_BrushDraw__ctor(this: v3);
   sub_1028EBA30(a1: p_m_draw, a2: v3);
   this->f68[0] = 0;
   this->f68[1] = 0;

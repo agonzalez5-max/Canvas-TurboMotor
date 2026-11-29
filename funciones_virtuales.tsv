@@ -330,7 +330,7 @@ CanvasItemBank	0x104a7ed48
 CanvasItemBankDoCommand	0x104a5aaa0
 CanvasItemBase	0x104a7eec0
 CanvasItemBinary	0x104a7ef78
-CanvasItemClipProject	0x104a7f050
+CanvasItemCanvasProject	0x104a7f050
 CanvasItemFilePath	0x104a7f170
 CanvasItemImage	0x104a7f218
 CanvasItemMotion	0x104a7f338
@@ -374,9 +374,9 @@ ClampedPointingObject	0x104a5d638
 ClickText	0x104a8bd08
 ClipKeyFrameInfo	0x104a78d98
 ClipListInfo	0x104a78d78
-ClipProject	0x104a7fc30
-ClipProjectDocument	0x104a7fd08
-ClipProjectParameterManager	0x104a7fe38
+CanvasProject	0x104a7fc30
+CanvasProjectDocument	0x104a7fd08
+CanvasProjectParameterManager	0x104a7fe38
 CloseEventParameter	0x104a29ba8
 CloseFillTool	0x104a5d688
 Collaboration	0x104a8c148
@@ -429,7 +429,7 @@ ColorTypePopupList	0x104a5dc40
 ComicFrameObjectManipulator	0x104a5e0a0
 ComicFrameTool	0x104a5e350
 ComicStoryInfo	0x104a49da0
-ComicStoryInfoClipProjectUtility	0x104a7fe68
+ComicStoryInfoCanvasProjectUtility	0x104a7fe68
 ComicStoryInfoImageProjectUtility	0x104a7ff98
 ComicStoryInfoUtility	0x104a49dd0
 ComicToolFactory	0x104a5e5f0
@@ -1520,7 +1520,7 @@ ViewToolFactory	0x104a7c570
 VoiceLayerUtility	0x104a53bb0
 VoiceTrackUtility	0x104aca870
 VolumeEnumerator	0x104a89320
-WebCooperationClipProjectUtility	0x104a80670
+WebCooperationCanvasProjectUtility	0x104a80670
 WebCooperationLayerUtility	0x104a53d88
 WebPane	0x104acf668
 WebViewContainerView	0x104a87c88
@@ -2451,7 +2451,7 @@ Venser::VEBinaryContainerBoostArray<1>	0x104ade6f8
 Venser::VEBinaryContainerBoostArray<2>	0x104ade798
 Venser::VEBinaryContainerBoostArray<38>	0x104ade658
 Venser::VEBinaryContainerBoostArray<5>	0x104ade5b8
-Venser::VEBinaryContainerPWData	0x104ade518
+Venser::VEBinaryContainerData	0x104ade518
 Venser::VEDSAPublicKeyForOldplan	0x104ae0948
 Venser::VEDateTime	0x104adf6e0
 Venser::VEEncryptResultCode	0x104adf710

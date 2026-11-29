@@ -7,7 +7,7 @@
 
 ```mermaid
 flowchart TD
-    PERSIST[0 · PERSISTENCIA<br/>.clip ⇄ Serializacion C chunks<br/>DataStream / DocumentOpenDB]
+    PERSIST[0 · PERSISTENCIA<br/>.ctm ⇄ Serializacion C chunks<br/>DataStream / DocumentOpenDB]
     ENTRADA[1 · ENTRADA<br/>lápiz/ratón: posición, presión, tilt]
     CAPTURA[2 · CAPTURA<br/>BrushTrackingTool<br/>+ TrackingCollect + VelocityMeasure]
     TRAZO[3 · TRAZO<br/>BrushToolStroke<br/>contiene BrushDraw]

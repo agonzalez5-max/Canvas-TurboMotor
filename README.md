@@ -6,7 +6,7 @@
 
 ## Resultado en una línea
 
-Se reconstruyó la arquitectura completa del motor de dibujo/cómic: **documento `.clip` → árbol de capas → composición → pincel (punta + dinámica + efectos) → captura de trazo → render GPU paralelo → herramientas**, más los subsistemas de filtros, color, 3D, texto CJK, tonos de trama, materiales, IA, animación, batch y UI.
+Se reconstruyó la arquitectura completa del motor de dibujo/cómic: **documento `.ctm` → árbol de capas → composición → pincel (punta + dinámica + efectos) → captura de trazo → render GPU paralelo → herramientas**, más los subsistemas de filtros, color, 3D, texto CJK, tonos de trama, materiales, IA, animación, batch y UI.
 
 ---
 
@@ -26,7 +26,7 @@ Se reconstruyó la arquitectura completa del motor de dibujo/cómic: **documento
 ## 🗺️ Arquitectura (resumen)
 
 ```
-Documento .clip (Serializacion C chunks) ⇄ DataStream/DocumentOpenDB
+Documento .ctm (Serializacion C chunks) ⇄ DataStream/DocumentOpenDB
   └── árbol Element → capas (Layer/LayerComp) + canvas (Canvas/items)
         └── LayerRender (composición por capas, modos Composite*)
 Pincel (BrushDraw + BrushStyle/punta + BrushParameterEffector×15
@@ -87,14 +87,20 @@ Definiciones C de las clases (tamaños/offsets), declaradas en el IDB:
 
 ## 🏷️ Origen y saneado
 
-Los nombres venían con prefijos cortos de la aplicación (`PW`, `UR`, `OD`, `C3D`) y con espacios de
-nombre propios. Aquí se eliminaron los prefijos y se tradujeron los espacios: `Motor`, `Interfaz`
-(UI), `Serializacion` y `TresD` (3D). El nombre de la aplicación no se usa como reclamo: aparece sólo
-donde es literal, en rutas y en cadenas del volcado. Quedan siglas cortas de subsistema (`BV`, `UX`,
-`SC`…) en las listas; no se tocan para no perder el original.
+El material viene de una aplicación comercial de ilustración y aquí se ha saneado para que no quede
+ni su nombre ni el de su fabricante:
 
-Los extractos no compilan: los nombres que empiezan por dígito (`3DCOpenGLRenderer`) siguen así para
-parecerse al original. El texto es una reconstrucción; la licencia MIT de este repositorio cubre la
+- Prefijos cortos eliminados (`PW`, `UR`, `OD`, `C3D`) y espacios de nombre traducidos: `Motor`,
+  `Interfaz` (UI), `Serializacion`, `TresD` (3D).
+- El nombre de la aplicación se sustituye por **`CanvasTurboMotor`** en rutas y cadenas; el fabricante,
+  por `oncromatic`. La extensión del documento se cita como **`.ctm`**.
+- Archivos y carpetas con nombres neutros: `extractos/`, `extractos_crudos/`, `nombres*.tsv`,
+  `cadenas.txt`, `clases.txt`, `tipos.tsv`, `funciones_virtuales.tsv`.
+
+Las cadenas y los nombres codificados son, por tanto, **adaptados**, no literales. Quedan siglas
+cortas de subsistema (`BV`, `UX`, `SC`…) en las listas y palabras de concepto que no vienen del nombre
+(`ClipPlane`, `MotionClip`). Los extractos no compilan: los nombres que empiezan por dígito
+(`3DCOpenGLRenderer`) siguen así. El texto es una reconstrucción; la licencia MIT cubre la
 reconstrucción y los documentos, no la aplicación de la que salen.
 
 ## 🔁 Cómo continuar / reproducir

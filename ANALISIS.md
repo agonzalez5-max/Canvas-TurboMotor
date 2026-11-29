@@ -66,7 +66,7 @@ Reconstruido del conjunto de clases `PW*Tool` + `PW*ToolFactory`:
 - **Pincel** con punta (`BrushStyle`), dinámica por presión/tilt/velocidad (`BrushParameterEffector` ×15), y efectos: dureza, desenfoque (máscaras círculo/elipse/rect), **acuarela** (`BrushWaterEdge`), rociado, patrón, promedio de color.
 - **Capas** raster/vectorial, modos de mezcla (`Composite*`), máscaras, filtros por pasadas (`RasterFilterPass*`, `FilterGaussBlur`).
 - **Render** GPU con batching y rasterizado paralelo (`BrushDrawUnit`).
-- **Persistencia** `.clip` (chunks etiquetados, tolerante a versiones) y **undo** por comandos (`DoCommand`).
+- **Persistencia** `.ctm` (chunks etiquetados, tolerante a versiones) y **undo** por comandos (`DoCommand`).
 
 ## 4. Qué falta para continuar haciéndolo "potente"
 
@@ -91,7 +91,7 @@ Basado en lo observado (qué tiene y qué no se ve, o qué está solo esbozado),
 ### Fase D — Rendimiento
 11. **Persistencia del batching GPU por capa** (cachear capas ya rasterizadas como texturas).
 12. **Rasterizado en GPU** (compute/vertex), no solo CPU multi-hilo con volcado a GL.
-13. **Memoria**: compresión de buffers offscreen y de la base `.clip` en memoria.
+13. **Memoria**: compresión de buffers offscreen y de la base `.ctm` en memoria.
 
 ### Fase E — UX / herramientas
 14. **Preview del pincel en GPU** (hoy el preview pasa por el mismo pipeline de dibujo).
