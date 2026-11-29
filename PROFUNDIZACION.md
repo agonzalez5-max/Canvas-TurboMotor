@@ -12,8 +12,8 @@
 | Capa | Clases | Rol |
 |---|---|---|
 | **Datos** | `FilterGaussBlur` (40 B) | radio + buffers del filtro |
-| **Pass (interfaz estándar)** | `PW*FilterPass` (5 vfuncs) | `run` / `getsize` / `process` + 2 dtor |
-| **Handler (aplicación)** | `PW*FilterHandler` (2–3 vfuncs) | lógica por-pixel alternativa |
+| **Pass (interfaz estándar)** | `*FilterPass` (5 vfuncs) | `run` / `getsize` / `process` + 2 dtor |
+| **Handler (aplicación)** | `*FilterHandler` (2–3 vfuncs) | lógica por-pixel alternativa |
 | **Extensión (plugins)** | `ExtensionFilterModule` + `SExtensionFilterModuleFilter{Initialize,Run,Terminate}Host` | filtros como **plugins** |
 
 La interfaz de un filtro (`GaussianBlurFilterPass`, tamaño ~2368 B):
@@ -133,7 +133,7 @@ Es un motor de texto pensado para **texto vertical japonés + ruby**, caracterí
 - `TimeLine` (10 vfuncs, → Element) — la **línea de tiempo**.
 - `Animation*` — celdas, onion skin (`AnimationOnionSkinSettingDialogBox`), asignación de cels.
 - `TimeLapse*` — time-lapse.
-- `PW*Frame*` (28 clases) — fotogramas.
+- `*Frame*` (28 clases) — fotogramas.
 
 ---
 

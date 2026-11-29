@@ -84,7 +84,7 @@ La aplicación de referencia no es solo un editor de píxeles: es una **suite de
 
 - **Celdas**: `Animation*` (cel, onion skin: `AnimationOnionSkinSettingDialogBox`, presets).
 - **Timeline**: `TimeLine*` (31 clases) + `TimeLapse*`.
-- **Fotogramas**: `PW*Frame*` (28 clases).
+- **Fotogramas**: `*Frame*` (28 clases).
 
 ## 9. Procesamiento por lotes y publicación
 

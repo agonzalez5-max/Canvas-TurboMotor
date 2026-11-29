@@ -25,7 +25,7 @@ El binario está **stripped**: la lógica propia (el motor de pintura) queda en 
 
 | Namespace | Rol |
 |---|---|
-| `Motor` (prefijo `PW*`) | **Motor** (modelo, render, herramientas, capas, filtros). |
+| `Motor` (espacio de nombre) | **Motor** (modelo, render, herramientas, capas, filtros). |
 | `Motor::Interfaz` (prefijo `UR*`) | **UI** (controllers, vistas, sliders, popups). |
 | `Motor::Serializacion` (prefijo `OD*`) | **Persistencia/serialización** (formato `.ctm` = C). |
 | `TresDCore` (antes `C3D*`) | Motor **3D** (mallas, materiales, texturas). |

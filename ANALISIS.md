@@ -43,7 +43,7 @@ La barra es **una vista `View`** (no un widget aparte), compuesta de sub-vistas:
 
 ## 3. Funcionalidad (inventario de herramientas)
 
-Reconstruido del conjunto de clases `PW*Tool` + `PW*ToolFactory`:
+Reconstruido del conjunto de clases de herramienta y sus fábricas:
 
 | Grupo | Herramientas | Factory |
 |---|---|---|
