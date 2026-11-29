@@ -2,7 +2,7 @@
 # app_nativa.py — Motor de lienzo nativo con interfaz completa (Tkinter).
 # Ventana de escritorio real: barra de herramientas, sliders, selector de color,
 # panel de capas, filtros, selección, undo/redo, guardar/cargar/exportar.
-# Código propio (clean-room), mapeado a la arquitectura estudiada.
+# Código propio, mapeado a la arquitectura estudiada.
 #
 # Ejecutar: python3 app_nativa.py
 
@@ -292,7 +292,7 @@ from tkinter import colorchooser, filedialog, messagebox, ttk
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("Motor de lienzo (clean-room)")
+        root.title("Motor de lienzo")
         root.geometry("1280x820")
         self.doc = Document(1000, 650)
         self.brush = Brush()

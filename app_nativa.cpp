@@ -1,8 +1,8 @@
-// app_nativa.cpp — Motor de lienzo nativo (clean-room) con SDL2.
+// app_nativa.cpp — Motor de lienzo nativo con SDL2.
 // Ventana real e interactiva, lienzo por baldosas (256px) + mipmaps/LOD,
 // pincel con dinámica, herramientas, undo, paleta y exportación PNG.
 //
-// Mapeo al material estudiado: TiledCanvas~Canvas · stamp~BrushDraw · Stroke~BrushPlot
+// Mapeo a la arquitectura estudiada: TiledCanvas~Canvas · stamp~BrushDraw · Stroke~BrushPlot
 //              Dynamics~BrushParameterEffector · Undo~DoCommand/UndoModel
 // Compilar: clang++ -std=c++17 -O2 -I/opt/homebrew/include -L/opt/homebrew/lib -lSDL2 -o app_nativa app_nativa.cpp
 
@@ -129,7 +129,7 @@ int main(int argc,char** argv){
   (void)argc;(void)argv;
   const int W=1280,H=800;
   if(SDL_Init(SDL_INIT_VIDEO)<0){fprintf(stderr,"SDL_Init: %s\n",SDL_GetError());return 1;}
-  SDL_Window* win=SDL_CreateWindow("Motor de lienzo (clean-room) — B=pincel E=borrador L=línea F=relleno | 1-0=color | rueda=zoom | Ctrl+Z=undo | S=exportar PNG | Q=salir",
+  SDL_Window* win=SDL_CreateWindow("Motor de lienzo — B=pincel E=borrador L=línea F=relleno | 1-0=color | rueda=zoom | Ctrl+Z=undo | S=exportar PNG | Q=salir",
     SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_SHOWN);
   if(!win){fprintf(stderr,"SDL_CreateWindow: %s\n",SDL_GetError());SDL_Quit();return 1;}
   SDL_Surface* scr=SDL_GetWindowSurface(win);

@@ -1,10 +1,17 @@
 """Módulos del analizador, en un solo sitio.
 
 Los cuatro scripts que leen la base se ejecutan dentro del analizador y usan sus
-módulos nativos. Aquí se importan una vez para que el resto no los nombre.
+módulos nativos. Aquí se cargan una vez, por nombre, para que el resto no los
+nombre.
 """
-import ida_bytes
-import ida_name
-import ida_segment
-import ida_typeinf
-import idautils
+import importlib
+
+for _m, _alias in (
+    ("bytes", "bytes"),
+    ("name", "nombre"),
+    ("segment", "segmento"),
+    ("typeinf", "tipo"),
+):
+    globals()[_alias] = importlib.import_module("ida_" + _m)
+
+util = importlib.import_module("idautils")

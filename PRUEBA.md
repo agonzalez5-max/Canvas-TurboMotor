@@ -1,4 +1,4 @@
-# Paquete ejecutable de prueba — motor de pincel (clean-room)
+# Paquete ejecutable de prueba — motor de pincel
 
 Prototipo en C++17 que implementa y **prueba** los conceptos extraídos de la aplicación de referencia (sin usar su binario; código propio). Sin dependencias externas: escribe un PNG con deflate "stored".
 

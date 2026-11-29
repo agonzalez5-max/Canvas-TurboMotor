@@ -2,7 +2,7 @@
 
 > Desarrollo de las 16 mejoras del punto 4 de [`ANALISIS.md`](ANALISIS.md).
 > Cada item: **qué · por qué · cómo (algoritmo) · esfuerzo · dependencias**.
-> Conceptos generales de ingeniería gráfica (clean-room); no es código suyo.
+> Conceptos generales de ingeniería gráfica; no es código suyo.
 
 ---
 

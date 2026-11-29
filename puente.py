@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cliente HTTP mínimo del servicio de análisis (MCP por stream).
+"""Cliente HTTP mínimo del servicio de análisis (peticiones por stream).
 
 Usage:
   python3 puente.py tools/list

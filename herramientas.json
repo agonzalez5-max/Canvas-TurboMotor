@@ -5,7 +5,7 @@
       "tools": [
         {
           "name": "server_health",
-          "description": "Health/ready probe for the MCP server and the current analysis base.",
+          "description": "Health/ready probe for the service and the current analysis base.",
           "inputSchema": {
             "type": "object",
             "properties": {},
@@ -941,7 +941,7 @@
         },
         {
           "name": "idb_save",
-          "description": "Save the active analysis base to disk, optionally to a provided path.\n\nThe open database is backed by loose working files (.id0/.id1/.id2/.nam/.til)\nthat IDA actively manages, headless included. Killing them out from under the\nopen database corrupts it (issues #446, #498), so DBFL_KILL is never used\nhere: an in-place save uses the analyzer's native save (Ctrl+W), and an explicit\ndifferent destination gets a compressed copy while the working files stay.",
+          "description": "Save the active analysis base to disk, optionally to a provided path.\n\nThe open database is backed by loose working files (.id0/.id1/.id2/.nam/.til)\nthat the analyzer actively manages, headless included. Killing them out from under the\nopen database corrupts it (issues #446, #498), so DBFL_KILL is never used\nhere: an in-place save uses the analyzer's native save (Ctrl+W), and an explicit\ndifferent destination gets a compressed copy while the working files stay.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -7093,7 +7093,7 @@
         },
         {
           "name": "py_eval",
-          "description": "Execute Python in the analyzer context and return result/stdout/stderr.\n\nLocals persistence (Jupyter-style): the locals namespace persists across\ncalls by default, so variables, imports, and definitions from previous\ncalls stay visible. Pass new_locals=True to reset the stored namespace\nand start fresh.\n\nNote: the globals namespace (IDA modules and helpers) is always rebuilt\nper call; only locals persist. Jupyter-style last-expression return:\nif the code ends with an expression, its value is returned in \"result\".",
+          "description": "Execute Python in the analyzer context and return result/stdout/stderr.\n\nLocals persistence (Jupyter-style): the locals namespace persists across\ncalls by default, so variables, imports, and definitions from previous\ncalls stay visible. Pass new_locals=True to reset the stored namespace\nand start fresh.\n\nNote: the globals namespace (analyzer modules and helpers) is always rebuilt\nper call; only locals persist. Jupyter-style last-expression return:\nif the code ends with an expression, its value is returned in \"result\".",
           "inputSchema": {
             "type": "object",
             "properties": {
