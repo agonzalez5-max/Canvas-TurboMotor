@@ -10,7 +10,7 @@ import sys
 import urllib.request
 
 URL = "http://127.0.0.1:13337/mcp"
-OUTDIR = "/Users/ryanthecreator/Documents/deepseek-harness/default-workspace/clip-studio-re/decomp"
+OUTDIR = BASE + "/extractos_crudos"
 
 
 def post(session_id, payload):

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import json, os, urllib.request
 URL = "http://127.0.0.1:13337/mcp"
-OUT = "/Users/ryanthecreator/Documents/deepseek-harness/default-workspace/clip-studio-re/extractos_typed"
+OUT = BASE + "/extractos"
 
 ITEMS = [
     ("0x1028eb960", "__int64 __fastcall sub(BrushToolStroke *this)", "BrushToolStroke__ctor"),

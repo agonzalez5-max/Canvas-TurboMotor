@@ -3,7 +3,7 @@
 import json, os, urllib.request
 
 URL = "http://127.0.0.1:13337/mcp"
-OUT = "/Users/ryanthecreator/Documents/deepseek-harness/default-workspace/clip-studio-re/extractos_typed"
+OUT = BASE + "/extractos"
 
 # (addr, signature, new_name)
 METHODS = [

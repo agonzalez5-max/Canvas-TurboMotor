@@ -5,7 +5,7 @@ Usage: aplicar_tipos.py <header.h> <items.tsv>   (TSV: addr<TAB>signature<TAB>na
 import json, os, sys, urllib.request
 
 URL = "http://127.0.0.1:13337/mcp"
-OUT = "/Users/ryanthecreator/Documents/deepseek-harness/default-workspace/clip-studio-re/extractos_typed"
+OUT = BASE + "/extractos"
 
 
 def post(sid, p):

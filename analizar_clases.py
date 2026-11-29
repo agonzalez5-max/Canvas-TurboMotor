@@ -1,3 +1,6 @@
+import os
+
+BASE = os.path.dirname(os.path.abspath(__file__))
 import ida_bytes
 import ida_segment
 import idautils
@@ -7,7 +10,7 @@ TI_CLASS = 0x104d98828  # __class_type_info vptr (no base)
 TI_SI = 0x104d98840      # __si_class_type_info vptr (single)
 TI_VMI = 0x104d98848     # __vmi_class_type_info vptr (multiple)
 
-OUT_DIR = "/Users/ryanthecreator/Documents/deepseek-harness/default-workspace/clip-studio-re"
+OUT_DIR = BASE
 
 # precompute executable ranges once
 exec_ranges = []

@@ -90,7 +90,8 @@ Definiciones C de las clases (tamaños/offsets), declaradas en el IDB:
 Los nombres venían con prefijos cortos de la aplicación (`PW`, `UR`, `OD`, `C3D`) y con espacios de
 nombre propios. Aquí se eliminaron los prefijos y se tradujeron los espacios: `Motor`, `Interfaz`
 (UI), `Serializacion` y `TresD` (3D). El nombre de la aplicación no se usa como reclamo: aparece sólo
-donde es literal, en rutas y en cadenas del volcado.
+donde es literal, en rutas y en cadenas del volcado. Quedan siglas cortas de subsistema (`BV`, `UX`,
+`SC`…) en las listas; no se tocan para no perder el original.
 
 Los extractos no compilan: los nombres que empiezan por dígito (`3DCOpenGLRenderer`) siguen así para
 parecerse al original. El texto es una reconstrucción; la licencia MIT de este repositorio cubre la

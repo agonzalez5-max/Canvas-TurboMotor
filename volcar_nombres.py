@@ -1,8 +1,11 @@
+import os
+
+BASE = os.path.dirname(os.path.abspath(__file__))
 import ida_name
 import ida_bytes
 import idautils
 
-OUT_DIR = "/Users/ryanthecreator/Documents/deepseek-harness/default-workspace/clip-studio-re"
+OUT_DIR = BASE
 names_path = OUT_DIR + "/nombres.tsv"
 strings_path = OUT_DIR + "/cadenas.txt"
 

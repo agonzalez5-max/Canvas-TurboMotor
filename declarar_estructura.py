@@ -28,7 +28,7 @@ def parse(ctype, body):
 sid,ct,b = post(None, {"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"dsh-re","version":"1.0"}}})
 post(sid, {"jsonrpc":"2.0","method":"notifications/initialized"})
 
-decl = open("/Users/ryanthecreator/Documents/deepseek-harness/default-workspace/clip-studio-re/BrushDraw_clean.h").read()
+decl = open(BASE + "/BrushDraw_clean.h").read()
 
 # declare
 sid,ct,b = post(sid, {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"declare_type","arguments":{"decls":decl}}})

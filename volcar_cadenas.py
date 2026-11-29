@@ -1,6 +1,9 @@
+import os
+
+BASE = os.path.dirname(os.path.abspath(__file__))
 import ida_bytes
 import idautils
-OUT = "/Users/ryanthecreator/Documents/deepseek-harness/default-workspace/clip-studio-re/cadenas.txt"
+OUT = BASE + "/cadenas.txt"
 cnt = 0
 with open(OUT, "w", encoding="utf-8") as f:
     for s in idautils.Strings():

@@ -1,7 +1,10 @@
+import os
+
+BASE = os.path.dirname(os.path.abspath(__file__))
 import ida_typeinf
 
 til = ida_typeinf.get_idati()
-decl = open("/Users/ryanthecreator/Documents/deepseek-harness/default-workspace/clip-studio-re/BrushDraw_clean.h").read()
+decl = open(BASE + "/BrushDraw_clean.h").read()
 
 tif = ida_typeinf.tinfo_t()
 name = ida_typeinf.parse_decl(tif, til, decl, ida_typeinf.PT_TYP | ida_typeinf.PT_SIL)
