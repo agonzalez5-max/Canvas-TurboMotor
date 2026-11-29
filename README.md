@@ -1,10 +1,10 @@
 # Índice maestro — Estudio del motor de lienzo
 
-> Estudio **educativo** de un motor de pintura real: la aplicación comercial de ilustración (1.5) y su
-> binario macOS arm64, leídos con un servicio local de análisis. El material se publica ya saneado y
-> organizado por subsistemas.
+> El motor de pintura de una aplicación de ilustración (1.5), por subsistemas: documento, capas,
+> composición, pincel, trazo, render, herramientas, filtros, color, 3D, texto, materiales. Se lee en el
+> orden de la tabla, de dentro hacia fuera.
 >
-> Banco: **368 380 funciones** · 54 745 cadenas · 2 084 clases · 2 543 clases con vtable.
+> **368 380 funciones** · 54 745 cadenas · 2 084 clases · 2 543 clases con métodos virtuales.
 
 ## Resultado en una línea
 
@@ -54,74 +54,61 @@ UI (Window/View/Attachment + capa MVC en `Interfaz`)
 
 ---
 
-## 🧩 Artefactos generados
+## 🧩 Qué hay aquí
 
-### Extractos tipados — `extractos/` (95 funciones)
+### Extractos — `extractos/` (95) y `extractos_crudos/` (135)
 
-Extractos **legibles** (con `this->campo` y nombres descriptivos), cubriendo pincel, captura, canvas, capas, filtros, color, 3D, serialización y más.
+Funciones una a una, legibles (con `this->campo` y nombres descriptivos): pincel, captura, canvas,
+capas, filtros, color, 3D y serialización. Un extracto **no compila**: es lectura, y los nombres se
+quedan tal como están (`3DCOpenGLRenderer` empieza por dígito y así sigue).
 
-### Estructuras reconstruidas — `*_types.h`
+### Estructuras — `*_types.h`
 
-Definiciones C de las clases (tamaños/offsets), declaradas en la base de análisis:
-`brush_types.h` · `brush_pipeline.h` · `canvas_types.h` · `base_types.h` · `layer_types.h` · `filter_types.h` · `color_types.h` · `d3_types.h` · `ser_types.h` · `area*.h` · `BrushDraw.h`.
+Definiciones C de las clases, con tamaño y offsets:
+`brush_types.h` · `brush_pipeline.h` · `canvas_types.h` · `base_types.h` · `layer_types.h` ·
+`filter_types.h` · `color_types.h` · `d3_types.h` · `ser_types.h` · `area*.h` · `BrushDraw.h`.
 
-### Volcados crudos (base de análisis local)
+### Tablas del volcado
 
 | Archivo | Contenido |
 |---|---|
-| `nombres.tsv` / `nombres_legibles.tsv` | 128 341 símbolos (crudos y legibles); la columna codificada conserva longitudes antiguas |
+| `nombres.tsv` / `nombres_legibles.tsv` | 128 341 símbolos (crudos y legibles) |
 | `cadenas.txt` | 54 745 cadenas |
-| `tipos.tsv` | jerarquía RTTI + vfuncs de 2 543 clases |
-| `funciones_virtuales.tsv` | tabla clase → vtable |
+| `tipos.tsv` | jerarquía de 2 543 clases y sus métodos |
+| `funciones_virtuales.tsv` | tabla clase → tabla virtual |
 | `clases.txt` | 2 084 clases |
 
-### Scripts reutilizables
+### Prototipos
+
+| Archivo | Qué es |
+|---|---|
+| `app_nativa.cpp` | ventana SDL2: lienzo, pincel con dinámica, capas, undo, exportación PNG |
+| `app_nativa.py` | la misma aplicación en Tkinter |
+| `aplicacion/index.html` | versión en el navegador |
+
+### Scripts
 
 | Script | Uso |
 |---|---|
-| `entorno.py` | importa los módulos del analizador para los cuatro scripts que leen la base |
+| `entorno.py` | reúne los módulos del analizador que usan los cuatro scripts de volcado |
 | `puente.py` | cliente del servicio local (handshake + `tools/call`) |
-| `aplicar_tipos.py` | declara structs, tipa, renombra, recompila y vuelve a extraer |
+| `aplicar_tipos.py` | declara structs, tipa, renombra y vuelve a extraer |
 | `extraer_lote.py` | extrae una lista de direcciones |
-| `analizar_clases.py` | reconstruye RTTI + vtables de todas las clases |
+| `analizar_clases.py` | recorre jerarquías y tablas virtuales de todas las clases |
 | `volcar_nombres.py` / `volcar_cadenas.py` | vuelca nombres y cadenas |
 
 ---
 
-## 🏷️ Origen y saneado
-
-El material viene de una aplicación comercial de ilustración y aquí se ha saneado para que no quede
-ni su nombre ni el de su fabricante:
-
-- Prefijos cortos eliminados (`PW`, `UR`, `OD`, `C3D`) y espacios de nombre traducidos: `Motor`,
-  `Interfaz` (UI), `Serializacion`, `TresD` (3D).
-- El nombre de la aplicación se sustituye por **`CanvasTurboMotor`** en rutas y cadenas; el fabricante,
-  por `oncromatic`. La extensión del documento se cita como **`.ctm`**.
-- Archivos y carpetas con nombres neutros: `extractos/`, `extractos_crudos/`, `nombres*.tsv`,
-  `cadenas.txt`, `clases.txt`, `tipos.tsv`, `funciones_virtuales.tsv`.
-
-Fuera queda también el vocabulario de la herramienta con la que se hizo el estudio: no se nombra, y la
-base de la que salen los volcados se cita como `CanvasTurboMotor.base`. Lo único que sigue llamándose
-como se llamaba son los conceptos de C++ (`vtable`, `vfunc`, `RTTI`, `sub_*`) y los módulos nativos
-del analizador, que viven en `entorno.py`, más los nombres y valores que el servicio espera en sus
-llamadas (`decompile`, `set_type`, formato `ida`), que no se pueden traducir sin romperlo.
-
-Las cadenas y los nombres codificados son, por tanto, **adaptados**, no literales. Quedan siglas
-cortas de subsistema (`BV`, `UX`, `SC`…) en las listas y palabras de concepto que no vienen del nombre
-(`ClipPlane`, `MotionClip`). Los extractos no compilan: los nombres que empiezan por dígito
-(`3DCOpenGLRenderer`) siguen así. El texto es una reconstrucción; la licencia MIT de este repositorio cubre la
-reconstrucción y los documentos, no la aplicación de la que salen.
-
 ## 🔁 Cómo continuar / reproducir
 
-1. **Conectar**: levanta el servicio de análisis en `127.0.0.1:13337` (interfaz MCP con herramientas
-   `server_health` y `decompile`) y comprueba que responde con
+1. **Conectar**: levanta el servicio en `127.0.0.1:13337` y comprueba que responde con
    `python3 puente.py tools/call '{"name":"server_health","arguments":{}}'`.
 2. **Añadir una clase nueva**: `aplicar_tipos.py <header.h> <elementos.tsv>` con el formato
    `addr<TAB>signature<TAB>name`.
 3. **Extraer algo**: `python3 extraer_lote.py <archivo.txt>` (líneas `label<TAB>addr`).
-4. Lo tipado y renombrado vive en la base de análisis y hay que guardarlo para conservarlo.
+4. Lo que tipes o renombres queda en la base; guárdala para conservarlo.
 
 ## ⚠️ Nota
 
-Todo el material es para **fines educativos**. Los extractos pertenecen al autor de la aplicación; no deben usarse para reproducir o redistribuir la aplicación propietaria.
+Material educativo. Los extractos y los nombres de clase pertenecen al autor de la aplicación de la
+que salen.
