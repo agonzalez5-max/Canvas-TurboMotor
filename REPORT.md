@@ -6,7 +6,7 @@
 
 | Dato | Valor |
 |---|---|
-| Aplicación | de referencia (comercial, macOS arm64); prefijos internos eliminados |
+| Aplicación | de referencia (comercial, macOS arm64) |
 | Binario | `/Applications/CanvasTurboMotor 1.5/App/CanvasTurboMotor.app/Contents/MacOS/CanvasTurboMotor` |
 | Base de análisis | `CanvasTurboMotor.base` |
 | Arquitectura | **arm64** (Apple Silicon), little-endian, Itanium ABI (C++) |
@@ -26,8 +26,8 @@ El binario está **stripped**: la lógica propia (el motor de pintura) queda en 
 | Namespace | Rol |
 |---|---|
 | `Motor` (espacio de nombre) | **Motor** (modelo, render, herramientas, capas, filtros). |
-| `Motor::Interfaz` (prefijo `UR*`) | **UI** (controllers, vistas, sliders, popups). |
-| `Motor::Serializacion` (prefijo `OD*`) | **Persistencia/serialización** (formato `.ctm` = C). |
+| `Motor::Interfaz` | **UI** (controllers, vistas, sliders, popups). |
+| `Motor::Serializacion` | **Persistencia/serialización** (formato `.ctm` = C). |
 | `TresDCore` (antes `C3D*`) | Motor **3D** (mallas, materiales, texturas). |
 | `boost` / `std` | Infraestructura (shared_ptr, function, threads, contenedores). |
 
@@ -189,7 +189,7 @@ Fábricas: `ToolFactory` → `BrushToolFactory`, `FillToolFactory`, `VectorToolF
 
 ## 7. Hallazgos clave (resumen)
 
-1. **Espacios de nombre**: `Motor` (motor), `Interfaz` (UI), `Serializacion` (serialización `.ctm`), `TresD` (3D). Los prefijos cortos se eliminaron; los espacios agrupan sin estorbar.
+1. **Espacios de nombre**: `Motor` (motor), `Interfaz` (UI), `Serializacion` (serialización `.ctm`), `TresD` (3D). Agrupan por área sin estorbar.
 2. **El pincel es vectorial**: `BrushDraw` hereda de `VectorDraw`.
 3. **Estampa + composición**: `BrushDraw` (dab) → `BrushComposite` (blend) → `BrushOffscreenSet` (buffers) → canvas.
 4. **Multihilo**: `BrushDrawUnit` se rasteriza en un `boost::thread` paralelo.
