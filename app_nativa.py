@@ -2,7 +2,7 @@
 # app_nativa.py — Motor de lienzo nativo con interfaz completa (Tkinter).
 # Ventana de escritorio real: barra de herramientas, sliders, selector de color,
 # panel de capas, filtros, selección, undo/redo, guardar/cargar/exportar.
-# Código propio (clean-room), mapeado a la arquitectura analizada en IDA.
+# Código propio (clean-room), mapeado a la arquitectura estudiada.
 #
 # Ejecutar: python3 app_nativa.py
 

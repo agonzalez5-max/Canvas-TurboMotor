@@ -1,7 +1,7 @@
 // brush_engine.cpp — prototipo educativo (clean-room) que prueba los conceptos
-// extraídos de la aplicación de referencia vía IDA Pro.
+// extraídos de la aplicación de referencia.
 //
-// Mapeo conceptual → clase analizada:
+// Mapeo conceptual → clase estudiada:
 //   Canvas  (lienzo por baldosas 256px)        ~ Canvas + tileado
 //   Tile                                        ~ BrushOffscreenSet (slot/buffer)
 //   Brush (punta con dureza)                    ~ BrushStyle

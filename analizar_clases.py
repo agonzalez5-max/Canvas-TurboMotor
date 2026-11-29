@@ -1,10 +1,9 @@
 import os
+import struct
+
+import entorno
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-import ida_bytes
-import ida_segment
-import idautils
-import struct
 
 TI_CLASS = 0x104d98828  # __class_type_info vptr (no base)
 TI_SI = 0x104d98840      # __si_class_type_info vptr (single)
@@ -14,25 +13,22 @@ OUT_DIR = BASE
 
 # precompute executable ranges once
 exec_ranges = []
-for seg_ea in idautils.Segments():
-    s = ida_segment.getseg(seg_ea)
-    if s and (s.perm & ida_segment.SEGPERM_EXEC):
+for seg_ea in entorno.util.Segments():
+    s = entorno.segmento.getseg(seg_ea)
+    if s and (s.perm & entorno.segmento.SEGPERM_EXEC):
         exec_ranges.append((s.start_ea, s.end_ea))
-
 
 def is_code_ptr(v):
     return any(a <= v < b for a, b in exec_ranges)
 
-
 def read_qwords(ea, n):
-    raw = ida_bytes.get_bytes(ea, n * 8)
+    raw = entorno.bytes.get_bytes(ea, n * 8)
     if raw is None:
         return []
     return struct.unpack("<%dQ" % n, raw)
 
-
 def read_cstr(ea):
-    raw = ida_bytes.get_bytes(ea, 128)
+    raw = entorno.bytes.get_bytes(ea, 128)
     if raw is None:
         return ""
     out = bytearray()
@@ -44,11 +40,9 @@ def read_cstr(ea):
         out.append(b)
     return out.decode("ascii", "replace")
 
-
 def rtti_name(rtti):
     np = read_qwords(rtti + 8, 1)[0]
     return read_cstr(np) if np else ""
-
 
 def walk_bases(rtti, depth=0, acc=None):
     if acc is None:
@@ -65,7 +59,7 @@ def walk_bases(rtti, depth=0, acc=None):
             acc.append(rtti_name(b))
             walk_bases(b, depth + 1, acc)
     elif vptr == TI_VMI:
-        d = ida_bytes.get_dword(rtti + 20)
+        d = entorno.bytes.get_dword(rtti + 20)
         base_count = d if d else 0
         for i in range(min(base_count, 64)):
             bb = read_qwords(rtti + 24 + i * 12, 1)
@@ -73,7 +67,6 @@ def walk_bases(rtti, depth=0, acc=None):
                 acc.append(rtti_name(bb[0]))
                 walk_bases(bb[0], depth + 1, acc)
     return acc
-
 
 def vfuncs(vt):
     q = read_qwords(vt, 512)
@@ -84,7 +77,6 @@ def vfuncs(vt):
             break
         out.append(v)
     return out
-
 
 with open(OUT_DIR + "/funciones_virtuales.tsv") as f:
     lines = [ln.rstrip("\n") for ln in f if ln.strip()]

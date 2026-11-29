@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply BrushDraw* this-type + rename to all BrushDraw methods, then re-decompile."""
+"""Apply BrushDraw* this-type + rename to all BrushDraw methods, then extract them again."""
 import json, os, urllib.request
 
 URL = "http://127.0.0.1:13337/mcp"

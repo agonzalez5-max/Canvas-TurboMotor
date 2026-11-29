@@ -1,6 +1,6 @@
-# Ingeniería inversa del motor de canvas/pincel — aplicación de referencia 1.5
+# Estudio del motor de canvas/pincel — aplicación de referencia 1.5
 
-> Proyecto educativo. Análisis estático sobre el binario macOS arm64, guiado por el MCP de IDA Pro (`ida-pro-mcp` v1.0.0, `zeromcp` 1.3.0) corriendo en `127.0.0.1:13337`.
+> Trabajo educativo. Lectura estática del binario macOS arm64 a través de un servicio local de análisis en `127.0.0.1:13337`.
 
 ## 1. Entorno y binario
 
@@ -8,7 +8,7 @@
 |---|---|
 | Aplicación | de referencia (comercial, macOS arm64); prefijos internos eliminados |
 | Binario | `/Applications/CanvasTurboMotor 1.5/App/CanvasTurboMotor.app/Contents/MacOS/CanvasTurboMotor` |
-| Base de datos IDA | `CanvasTurboMotor.i64` |
+| Base de análisis | `CanvasTurboMotor.base` |
 | Arquitectura | **arm64** (Apple Silicon), little-endian, Itanium ABI (C++) |
 | Image base | `0x100000000` |
 | Image size | `0x4d99d88` (~81 MB) |
@@ -89,7 +89,7 @@ VectorDraw                      (base del dibujo; 14 vfuncs)
 | `BrushParameterEffector` / `BrushEffectorGraphData/Settings` | **Dinámica** del pincel (parámetros según presión/velocidad) | — | — |
 | `BrushModalMode` | Modo modal del pincel | — | — |
 
-### 4.3 `BrushDraw` descompilado — qué hace cada método virtual
+### 4.3 `BrushDraw` extraído — qué hace cada método virtual
 
 Los métodos virtuales de `BrushDraw` (direcciones en `__text`) revelan el pipeline de una estampa:
 
@@ -198,9 +198,9 @@ Fábricas: `ToolFactory` → `BrushToolFactory`, `FillToolFactory`, `VectorToolF
 
 ## 8. Cómo seguir (si quieres profundizar)
 
-- Renombrar (`rename`) y tipar (`set_type`, `make_data`) las estructuras observadas para que Hex-Rays genere extractos legibles.
+- Renombrar (`rename`) y tipar (`set_type`, `make_data`) las estructuras observadas para que el extractor genere extractos legibles.
 - Seguir los `xrefs` de las cadenas de configuración (IDs de ajuste 9501/9520…) para mapear cada parámetro del pincel a su lógica.
-- Decompilar `sub_1024A2DE4`/`sub_1024A31A4` (los dos caminos de dibujo de `BrushDraw::vfunc5`) y `sub_1024A0874` (el dibujo real).
+- Extraer `sub_1024A2DE4`/`sub_1024A31A4` (los dos caminos de dibujo de `BrushDraw::vfunc5`) y `sub_1024A0874` (el dibujo real).
 - Localizar el hilo de `BrushDrawUnit` buscando el `bind_t` (función libre `void(shared_ptr<BrushDrawUnit>, unsigned)`).
 
 ## 9. Archivos generados en esta carpeta
@@ -208,7 +208,7 @@ Fábricas: `ToolFactory` → `BrushToolFactory`, `FillToolFactory`, `VectorToolF
 | Archivo | Contenido |
 |---|---|
 | `REPORT.md` | Este informe |
-| `herramientas.json` | Las 66 herramientas MCP de IDA |
+| `herramientas.json` | Las 66 herramientas del servicio de análisis |
 | `nombres.tsv` / `nombres_legibles.tsv` | 128 341 símbolos (crudos y legibles) |
 | `cadenas.txt` | 54 745 cadenas |
 | `clases.txt` | 2 084 clases de `Motor` |
@@ -222,7 +222,7 @@ Fábricas: `ToolFactory` → `BrushToolFactory`, `FillToolFactory`, `VectorToolF
 
 ## 10. Extracto legible (tipado y renombrado de `BrushDraw`)
 
-Aplicando `declare_type` + `set_type` + `rename` (vía el MCP) reconstruí la clase y tipé el puntero `this`, con lo que Hex-Rays pasó de offsets crudos a campos con nombre.
+Aplicando `declare_type` + `set_type` + `rename` (vía el servicio) reconstruí la clase y tipé el puntero `this`, con lo que el extractor pasó de offsets crudos a campos con nombre.
 
 ### Antes / después
 
@@ -298,7 +298,7 @@ Para seguir mejorando la legibilidad (en orden de impacto):
 4. Tipar `BrushStyleManager` y los efectores (`BrushHardnessEffect`, `BrushWaterEdge`, `BrushBlurMask*`).
 5. Renombrar los helpers internos restantes (`sub_1024C4*` = consultas de `BrushStyle`).
 
-Los cambios quedan persistidos en el IDB abierto (IDA los recuerda en la sesión). Guarda la base (`Ctrl+W` / `idb_save`) para no perderlos.
+Los cambios quedan en la base de análisis, que la sesión recuerda. Guarda la base (`Ctrl+W`) para no perderlos.
 
 ---
 
@@ -406,13 +406,13 @@ Canvas / CanvasOpenGLView
 
 **Logrado**: 37 funciones tipadas y renombradas; el núcleo del pincel (`BrushDraw` + punta + offscreen) y el pipeline de captura (`BrushTrackingTool` + `BrushToolStroke`) ya producen pseudocódigo legible en `extractos/`.
 
-**Siguiente (opcional)**: tipar `ToolOperation` (base común de 79 vfuncs), los helpers `sub_1024C4*` (consultas de la punta), o `CanvasModel`/`CanvasOpenGLView` (el lienzo). Los cambios persisten en el IDB; guarda con `Ctrl+W`.
+**Siguiente (opcional)**: tipar `ToolOperation` (base común de 79 vfuncs), los helpers `sub_1024C4*` (consultas de la punta), o `CanvasModel`/`CanvasOpenGLView` (el lienzo). Los cambios persisten en la base; guarda con `Ctrl+W`.
 
 ---
 
 ## 16. El motor del canvas (documento + vista + render OpenGL)
 
-Reconecté al MCP (nueva instancia, pid 3092) y verifiqué que **los tipos/renombres previos persistieron** en el IDB. Luego tipé y renombré 18 funciones más (55 en total en `extractos/`), cubriendo el lienzo y su pipeline de render.
+Reconecté al servicio (nueva instancia, pid 3092) y verifiqué que **lo tipado y renombrado antes seguía ahí**. Luego tipé y renombré 18 funciones más (55 en total en `extractos/`), cubriendo el lienzo y su pipeline de render.
 
 ### Jerarquía (MVC + árbol de elementos)
 
@@ -473,13 +473,13 @@ Resumen de lo reconstruido (todo en `extractos/`, 55 funciones tipadas):
 3. **Canvas**: `CanvasModel`/`CanvasView`/`CanvasOpenGLView`/`CanvasController` + árbol `CanvasNode`/`CanvasItem*`.
 4. **Render GL**: `3DCOpenGLRenderer`/`3DCOpenGLRenderingManager`/`3DCOpenGLBufferManager`.
 
-Los cambios persisten en el IDB (guardar con `Ctrl+W` para consolidar). Estructuras en [`brush_types.h`](<brush_types.h>), [`brush_pipeline.h`](<brush_pipeline.h>) y [`canvas_types.h`](<canvas_types.h>).
+Los cambios sólo persisten si se guarda la base (`Ctrl+W`). Estructuras en [`brush_types.h`](<brush_types.h>), [`brush_pipeline.h`](<brush_pipeline.h>) y [`canvas_types.h`](<canvas_types.h>).
 
 ---
 
 ## 18. Escarbado profundo por las 6 áreas del motor de lienzo
 
-Segunda pasada con el MCP de IDA, tipando 32 funciones más (87 en total en `extractos/`) y reconstruyendo los subsistemas restantes.
+Segunda pasada con el servicio, tipando 32 funciones más (87 en total en `extractos/`) y reconstruyendo los subsistemas restantes.
 
 ### Área 1 — Modelo de datos y árbol de capas
 

@@ -1,6 +1,6 @@
 # Arquitectura del motor de lienzo — de inicio a fin
 
-> Reconstrucción educativa desde IDA Pro (aplicación de referencia, espacio de nombres `Motor`).
+> Reconstrucción educativa de la aplicación de referencia (espacio de nombres `Motor`).
 > Se adjunta también el SVG estático [`arquitectura.svg`](arquitectura.svg).
 
 ## Diagrama de flujo (pipeline principal)

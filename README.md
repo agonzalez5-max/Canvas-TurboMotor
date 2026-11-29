@@ -1,6 +1,8 @@
-# Índice maestro — Ingeniería inversa del motor de lienzo
+# Índice maestro — Estudio del motor de lienzo
 
-> Proyecto **educativo** de ingeniería inversa sobre el binario macOS arm64 de una aplicación comercial de ilustración (1.5), guiado por el MCP de **IDA Pro** (`ida-pro-mcp` en `127.0.0.1:13337`).
+> Estudio **educativo** de un motor de pintura real: la aplicación comercial de ilustración (1.5) y su
+> binario macOS arm64, leídos con un servicio local de análisis. El material se publica ya saneado y
+> organizado por subsistemas.
 >
 > Banco: **368 380 funciones** · 54 745 cadenas · 2 084 clases · 2 543 clases con vtable.
 
@@ -34,7 +36,7 @@ Pincel (BrushDraw + BrushStyle/punta + BrushParameterEffector×15
 Captura (BrushTrackingTool/BrushToolStroke/BrushTrackingCollect/BrushVelocityMeasure)
 Render (3DCOpenGLRenderer/RenderingManager/BufferManager + BrushDrawUnit en hilos)
 Herramientas (ToolOperation/ToolFactory/ToolManager/ToolVariant)
-UI (Window/View/Attachment + capa Interfaz::UR* MVC)
+UI (Window/View/Attachment + capa MVC en `Interfaz`)
 ```
 
 **Patrones**: MVC + Command (undo) + Element-tree + Factory + GPU batching + hilos + serialización chunk/cell tolerante a versiones.
@@ -60,10 +62,10 @@ Extractos **legibles** (con `this->campo` y nombres descriptivos), cubriendo pin
 
 ### Estructuras reconstruidas — `*_types.h`
 
-Definiciones C de las clases (tamaños/offsets), declaradas en el IDB:
+Definiciones C de las clases (tamaños/offsets), declaradas en la base de análisis:
 `brush_types.h` · `brush_pipeline.h` · `canvas_types.h` · `base_types.h` · `layer_types.h` · `filter_types.h` · `color_types.h` · `d3_types.h` · `ser_types.h` · `area*.h` · `BrushDraw.h`.
 
-### Volcados crudos (base de datos local)
+### Volcados crudos (base de análisis local)
 
 | Archivo | Contenido |
 |---|---|
@@ -77,9 +79,10 @@ Definiciones C de las clases (tamaños/offsets), declaradas en el IDB:
 
 | Script | Uso |
 |---|---|
-| `puente.py` | cliente MCP (handshake + `tools/call`) |
-| `aplicar_tipos.py` | declara structs + set_type + rename + recompila + decompila |
-| `extraer_lote.py` | descompila una lista de direcciones |
+| `entorno.py` | importa los módulos del analizador para los cuatro scripts que leen la base |
+| `puente.py` | cliente del servicio local (handshake + `tools/call`) |
+| `aplicar_tipos.py` | declara structs, tipa, renombra, recompila y vuelve a extraer |
+| `extraer_lote.py` | extrae una lista de direcciones |
 | `analizar_clases.py` | reconstruye RTTI + vtables de todas las clases |
 | `volcar_nombres.py` / `volcar_cadenas.py` | vuelca nombres y cadenas |
 
@@ -97,6 +100,12 @@ ni su nombre ni el de su fabricante:
 - Archivos y carpetas con nombres neutros: `extractos/`, `extractos_crudos/`, `nombres*.tsv`,
   `cadenas.txt`, `clases.txt`, `tipos.tsv`, `funciones_virtuales.tsv`.
 
+Fuera queda también el vocabulario de la herramienta con la que se hizo el estudio: no se nombra, y la
+base de la que salen los volcados se cita como `CanvasTurboMotor.base`. Lo único que sigue llamándose
+como se llamaba son los conceptos de C++ (`vtable`, `vfunc`, `RTTI`, `sub_*`) y los módulos nativos
+del analizador, que viven en `entorno.py`, más los nombres y valores que el servicio espera en sus
+llamadas (`decompile`, `set_type`, formato `ida`), que no se pueden traducir sin romperlo.
+
 Las cadenas y los nombres codificados son, por tanto, **adaptados**, no literales. Quedan siglas
 cortas de subsistema (`BV`, `UX`, `SC`…) en las listas y palabras de concepto que no vienen del nombre
 (`ClipPlane`, `MotionClip`). Los extractos no compilan: los nombres que empiezan por dígito
@@ -105,10 +114,13 @@ reconstrucción y los documentos, no la aplicación de la que salen.
 
 ## 🔁 Cómo continuar / reproducir
 
-1. **Reconectar** al MCP: verifica `server_health` (puerto `13337`), luego `python3 puente.py tools/call '{"name":"server_health","arguments":{}}'`.
-2. **Añadir una clase nueva**: `aplicar_tipos.py <header.h> <items.tsv>` con el formato `addr<TAB>signature<TAB>name`.
-3. **Descompilar algo**: `python3 extraer_lote.py <archivo.txt>` (líneas `label<TAB>addr`).
-4. Los **tipos/renombres persisten en el IDB** — guardar con `Ctrl+W`.
+1. **Conectar**: levanta el servicio de análisis en `127.0.0.1:13337` (interfaz MCP con herramientas
+   `server_health` y `decompile`) y comprueba que responde con
+   `python3 puente.py tools/call '{"name":"server_health","arguments":{}}'`.
+2. **Añadir una clase nueva**: `aplicar_tipos.py <header.h> <elementos.tsv>` con el formato
+   `addr<TAB>signature<TAB>name`.
+3. **Extraer algo**: `python3 extraer_lote.py <archivo.txt>` (líneas `label<TAB>addr`).
+4. Lo tipado y renombrado vive en la base de análisis y hay que guardarlo para conservarlo.
 
 ## ⚠️ Nota
 

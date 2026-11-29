@@ -29,7 +29,7 @@ Abre una ventana de 1280×800 con un **lienzo de 1000×700** y una paleta de 10 
 | `S` | exportar a `dibujo.png` |
 | `Q` / `Esc` | salir |
 
-## Qué implementa (mapeo a lo analizado en IDA)
+## Qué implementa (mapeo a lo estudiado)
 
 - **Lienzo por baldosas de 256px** (`TiledCanvas`, tiles lazily-allocated) — `Canvas` + tileado.
 - **Mipmaps/LOD**: al hacer zoom-out < 70% renderiza una versión reducida a la mitad.

@@ -1,20 +1,19 @@
 import os
 
+import entorno
+
 BASE = os.path.dirname(os.path.abspath(__file__))
-import ida_name
-import ida_bytes
-import idautils
 
 OUT_DIR = BASE
 names_path = OUT_DIR + "/nombres.tsv"
 strings_path = OUT_DIR + "/cadenas.txt"
 
 # --- dump namelist ---
-n = ida_name.get_nlist_size()
+n = entorno.nombre.get_nlist_size()
 with open(names_path, "w") as f:
     for i in range(n):
-        ea = ida_name.get_nlist_ea(i)
-        nm = ida_name.get_nlist_name(i)
+        ea = entorno.nombre.get_nlist_ea(i)
+        nm = entorno.nombre.get_nlist_name(i)
         if not nm:
             continue
         if nm.startswith("_ZTV"):
@@ -36,11 +35,11 @@ with open(names_path, "w") as f:
 # --- dump strings ---
 cnt = 0
 with open(strings_path, "w") as f:
-    for s in idautils.Strings():
+    for s in entorno.util.Strings():
         ea = s.ea
         txt = None
         try:
-            b = ida_bytes.get_strlit_contents(ea, -1, s.strtype)
+            b = entorno.bytes.get_strlit_contents(ea, -1, s.strtype)
             if b is not None:
                 txt = b.decode("utf-8", "replace").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
         except Exception:

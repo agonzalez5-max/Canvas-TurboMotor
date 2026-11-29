@@ -1,4 +1,4 @@
-# Funcionalidad y potencia — extracción completa desde IDA
+# Funcionalidad y potencia — inventario completo del motor
 
 > Segunda pasada profunda sobre **funcionalidad** (lo que la app puede hacer) y **potencia** (qué la hace grande).
 > Fines educativos. Complementa [`ANALISIS.md`](ANALISIS.md), [`REPORT.md`](REPORT.md) y [`ARQUITECTURA.md`](ARQUITECTURA.md).

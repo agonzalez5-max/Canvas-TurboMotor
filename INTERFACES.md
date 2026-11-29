@@ -1,6 +1,6 @@
 # Interfaces: UI, plugin de filtro y red AILIA
 
-> Ingeniería inversa educativa (vía MCP de IDA Pro) de la aplicación de referencia (`Motor`).
+> Estudio educativo de la aplicación de referencia (`Motor`).
 > Interfaz = las **vfuncs** que definen un contrato entre componentes.
 
 ---

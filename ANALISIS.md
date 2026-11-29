@@ -1,6 +1,6 @@
 # Análisis: motor de lienzo, barra de herramientas y funcionalidad
 
-> Reconstrucción educativa desde IDA Pro (aplicación de referencia · espacio de nombres `Motor`).
+> Reconstrucción educativa de la aplicación de referencia (espacio de nombres `Motor`).
 > Complementa a [`REPORT.md`](REPORT.md) y [`ARQUITECTURA.md`](ARQUITECTURA.md).
 
 ## 1. El motor de lienzo (resumen)

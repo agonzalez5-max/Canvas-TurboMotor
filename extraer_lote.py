@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Batch decompile a list of functions via ida-pro-mcp and save pseudocode.
+"""Extrae en lote una lista de funciones por el servicio local y guarda los extractos.
 
 Reads a TSV: <label>\t<addr-or-name>  (one per line, '#' comments allowed).
 Writes extractos_crudos/<sanitized-label>.c

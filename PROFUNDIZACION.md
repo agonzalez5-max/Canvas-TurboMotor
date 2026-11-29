@@ -1,6 +1,6 @@
 # Profundización completa por subsistemas
 
-> Ingeniería inversa educativa (vía MCP de IDA Pro) de la aplicación de referencia (`Motor`).
+> Estudio educativo de la aplicación de referencia (`Motor`).
 > Extiende [`FUNCIONALIDAD.md`](FUNCIONALIDAD.md) con el detalle de jerarquías, layouts y algoritmos de cada subsistema.
 
 ---

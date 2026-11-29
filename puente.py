@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal MCP Streamable-HTTP client for ida-pro-mcp (zeromcp).
+"""Cliente HTTP mínimo del servicio de análisis (MCP por stream).
 
 Usage:
   python3 puente.py tools/list

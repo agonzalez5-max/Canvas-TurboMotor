@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Declare BrushDraw struct in IDA local types and verify layout."""
+"""Declara la estructura BrushDraw en los tipos locales y comprueba el layout."""
 import json, urllib.request
 
 URL = "http://127.0.0.1:13337/mcp"

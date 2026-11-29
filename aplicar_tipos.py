@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generic: declare structs from a header + set_type/rename/recompile/decompile from a TSV.
+"""Declara structs desde un header y aplica tipo, renombre, recompilación y extracción desde un TSV.
 Usage: aplicar_tipos.py <header.h> <items.tsv>   (TSV: addr<TAB>signature<TAB>name)
 """
 import json, os, sys, urllib.request

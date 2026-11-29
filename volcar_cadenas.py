@@ -1,16 +1,17 @@
 import os
 
+import entorno
+
 BASE = os.path.dirname(os.path.abspath(__file__))
-import ida_bytes
-import idautils
+
 OUT = BASE + "/cadenas.txt"
 cnt = 0
 with open(OUT, "w", encoding="utf-8") as f:
-    for s in idautils.Strings():
+    for s in entorno.util.Strings():
         ea = s.ea
         txt = None
         try:
-            b = ida_bytes.get_strlit_contents(ea, -1, s.strtype)
+            b = entorno.bytes.get_strlit_contents(ea, -1, s.strtype)
             if b is not None:
                 txt = b.decode("utf-8", "replace")
         except Exception:
