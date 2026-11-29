@@ -2,8 +2,8 @@
 // Ventana real e interactiva, lienzo por baldosas (256px) + mipmaps/LOD,
 // pincel con dinámica, herramientas, undo, paleta y exportación PNG.
 //
-// Mapeo a IDA: TiledCanvas~PWCanvas · stamp~PWBrushDraw · Stroke~PWBrushPlot
-//              Dynamics~PWBrushParameterEffector · Undo~PWDoCommand/PWUndoModel
+// Mapeo a IDA: TiledCanvas~Canvas · stamp~BrushDraw · Stroke~BrushPlot
+//              Dynamics~BrushParameterEffector · Undo~DoCommand/UndoModel
 // Compilar: clang++ -std=c++17 -O2 -I/opt/homebrew/include -L/opt/homebrew/lib -lSDL2 -o app_nativa app_nativa.cpp
 
 #include <SDL2/SDL.h>

@@ -1,4 +1,4 @@
-struct PWElement {
+struct Element {
   void *vptr;
   int m_kind;
   int m_pad;
@@ -13,7 +13,7 @@ struct PWElement {
   __int64 m_f50;
 };
 
-struct PWModel {
+struct Model {
   void *vptr;
   void *m_ctx;
   void *m_ctxCtrl;
@@ -22,7 +22,7 @@ struct PWModel {
   __int64 f28[8];
 };
 
-struct PWUndoModel {
+struct UndoModel {
   void *vptr;
   void *m_ctx;
   void *m_ctxCtrl;
@@ -40,7 +40,7 @@ struct PWUndoModel {
   __int64 fD0[1];
 };
 
-struct PWDoCommand {
+struct DoCommand {
   void *vptr;
   int m_typeId;
   int m_pad;
@@ -50,12 +50,12 @@ struct PWDoCommand {
   int m_pad4C;
 };
 
-struct PWController {
+struct Controller {
   void *vptr;
   __int64 f08[11];
 };
 
-struct PWView {
+struct View {
   void *vptr;
   __int64 f08[99];
 };

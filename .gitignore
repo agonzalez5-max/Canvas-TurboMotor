@@ -1,21 +1,3 @@
-# Build
-replica-mac/build/
-*.o
-*.dSYM
-
-# macOS
 .DS_Store
-*.ips
-*.crash
-
-# Python
 __pycache__/
 *.pyc
-
-# Salidas de prueba
-replica-mac/dibujo.png
-replica-mac/test_local.png
-
-# Temporales
-*.tmp
-*.swp

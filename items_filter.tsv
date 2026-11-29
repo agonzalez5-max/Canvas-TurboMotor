@@ -1,5 +1,5 @@
-0x102515690	__int64 __fastcall sub(PWFilterGaussBlur *this)	PWFilterGaussBlur__ctor
-0x102acf40c	__int64 __fastcall sub(PWGaussianBlurFilterPass *this)	PWGaussianBlurFilterPass__ctor
-0x102acf490	double __fastcall sub(PWGaussianBlurFilterPass *this, __int64 a2)	PWGaussianBlurFilterPass__Run
-0x102acfadc	__int64 __fastcall sub(PWGaussianBlurFilterPass *this)	PWGaussianBlurFilterPass__GetSize
-0x102acfb1c	void __fastcall sub(PWGaussianBlurFilterPass *this)	PWGaussianBlurFilterPass__Process
+0x102515690	__int64 __fastcall sub(FilterGaussBlur *this)	FilterGaussBlur__ctor
+0x102acf40c	__int64 __fastcall sub(GaussianBlurFilterPass *this)	GaussianBlurFilterPass__ctor
+0x102acf490	double __fastcall sub(GaussianBlurFilterPass *this, __int64 a2)	GaussianBlurFilterPass__Run
+0x102acfadc	__int64 __fastcall sub(GaussianBlurFilterPass *this)	GaussianBlurFilterPass__GetSize
+0x102acfb1c	void __fastcall sub(GaussianBlurFilterPass *this)	GaussianBlurFilterPass__Process

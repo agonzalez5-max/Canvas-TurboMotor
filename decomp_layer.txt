@@ -1,5 +1,0 @@
-PWLayer_ctor	0x102572030
-PWLayerComp_ctor	0x102f5e23c
-PWLayerRender_ctor	0x1025b145c
-PWCompositeGray_ctor	0x10365b17c
-PWLayerRender_render	0x1025b1780

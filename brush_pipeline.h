@@ -1,6 +1,6 @@
-struct PWBrushToolStroke {
+struct BrushToolStroke {
   void *vptr;
-  PWBrushDraw *m_draw;
+  BrushDraw *m_draw;
   void *m_drawCtrl;
   __int64 f18[10];
   __int64 f68[8];
@@ -11,7 +11,7 @@ struct PWBrushToolStroke {
   __int64 f140[4];
 };
 
-struct PWBrushVelocityMeasure {
+struct BrushVelocityMeasure {
   void *vptr;
   int f08;
   int f0C;
@@ -20,7 +20,7 @@ struct PWBrushVelocityMeasure {
   __int64 f88;
 };
 
-struct PWBrushTrackingCollect {
+struct BrushTrackingCollect {
   void *vptr;
   void *f08;
   void *f10;
@@ -30,18 +30,18 @@ struct PWBrushTrackingCollect {
   void *f28;
 };
 
-struct PWBrushTool {
+struct BrushTool {
   void *vptr;
   __int64 f08[43];
   __int64 f160[63];
 };
 
-struct PWBrushTrackingTool {
+struct BrushTrackingTool {
   void *vptr;
   __int64 f08[121];
   __int64 m_dispatcher;
   __int64 f3D8[3];
-  PWBrushTrackingCollect *m_tracking;
+  BrushTrackingCollect *m_tracking;
   __int64 f3F8[7];
   int m_state430;
   int m_state434;

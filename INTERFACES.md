@@ -1,6 +1,6 @@
 # Interfaces: UI, plugin de filtro y red AILIA
 
-> Ingeniería inversa educativa (vía MCP de IDA Pro) de CLIP STUDIO PAINT (Planeswalker).
+> Ingeniería inversa educativa (vía MCP de IDA Pro) de la aplicación de referencia (`Motor`).
 > Interfaz = las **vfuncs** que definen un contrato entre componentes.
 
 ---
@@ -11,31 +11,31 @@
 
 | Clase | vfuncs | Rol |
 |---|---|---|
-| `PWWindow` | **8** | la **ventana** (contenedor raíz) |
-| `PWView` | **119** | el **widget/vista** (base de todo lo visible) |
-| `PWAttachment` | **3** | base "attachment" (cómo se acopla una vista) |
-| `PWViewAttachment` | 4 | acopla una **vista** a una ventana |
-| `PWWindowAttachment` | 4 | acopla una **ventana** |
-| `PWViewArrangeAttachment` | 4 | acoplamiento **arreglado** (layout) |
-| `PWSeparator` | 119 (→ PWView) | separador |
+| `Window` | **8** | la **ventana** (contenedor raíz) |
+| `View` | **119** | el **widget/vista** (base de todo lo visible) |
+| `Attachment` | **3** | base "attachment" (cómo se acopla una vista) |
+| `ViewAttachment` | 4 | acopla una **vista** a una ventana |
+| `WindowAttachment` | 4 | acopla una **ventana** |
+| `ViewArrangeAttachment` | 4 | acoplamiento **arreglado** (layout) |
+| `Separator` | 119 (→ View) | separador |
 
 ### Estructura de las piezas
 
-- **`PWWindow`** (~cientos de B): vptr + `shared_ptr` de contexto (+8) + dimensiones (+40/+44) + sub-objetos (vistas/acoplamientos). Sus 8 vfuncs definen el ciclo de la ventana (destrucción, attach/detach, layout, dibujo, eventos).
-- **`PWView`** (→ ya analizada): base de **todas** las vistas (canvas, toolbar, botones, paneles). Sus 119 vfuncs = el contrato completo de un widget (dibujo, hit-test, eventos de ratón/teclado, layout, focus, etc.).
-- **`PWAttachment`** (~40 B): `shared_ptr` de contexto + 2 punteros; 3 vfuncs = contrato de acoplamiento.
-- **`PWViewAttachment`** (56 B = `operator new(0x38)`): hereda `PWAttachment`, guarda la referencia a la vista (`sub_1021D30BC`).
+- **`Window`** (~cientos de B): vptr + `shared_ptr` de contexto (+8) + dimensiones (+40/+44) + sub-objetos (vistas/acoplamientos). Sus 8 vfuncs definen el ciclo de la ventana (destrucción, attach/detach, layout, dibujo, eventos).
+- **`View`** (→ ya analizada): base de **todas** las vistas (canvas, toolbar, botones, paneles). Sus 119 vfuncs = el contrato completo de un widget (dibujo, hit-test, eventos de ratón/teclado, layout, focus, etc.).
+- **`Attachment`** (~40 B): `shared_ptr` de contexto + 2 punteros; 3 vfuncs = contrato de acoplamiento.
+- **`ViewAttachment`** (56 B = `operator new(0x38)`): hereda `Attachment`, guarda la referencia a la vista (`sub_1021D30BC`).
 
-### Patrón MVC en la capa Urza (~972 clases)
+### Patrón MVC en la capa Interfaz (~972 clases)
 
 ```
-UR*Model      (datos de UI, p. ej. URToolBarModel, URColorSelectionModel)
-UR*Controller (lógica; PWControllerT<Model, BaseController>)
-UR*View       (presentación; hereda PWView)
+UR*Model      (datos de UI, p. ej. ToolBarModel, ColorSelectionModel)
+UR*Controller (lógica; ControllerT<Model, BaseController>)
+UR*View       (presentación; hereda View)
 UR*DialogBox  (diálogos modales)
 ```
 
-Cada panel/diálogo sigue el mismo trío: un **modelo** (`UR*Model`), un **controlador** (`UR*Controller` que hereda `PWControllerT<T,...>`) y una **vista** (`UR*View`/`UR*DialogBox` que hereda `PWView`). La vista se acopla a la ventana mediante un **`PWViewAttachment`**.
+Cada panel/diálogo sigue el mismo trío: un **modelo** (`UR*Model`), un **controlador** (`UR*Controller` que hereda `ControllerT<T,...>`) y una **vista** (`UR*View`/`UR*DialogBox` que hereda `View`). La vista se acopla a la ventana mediante un **`ViewAttachment`**.
 
 ---
 
@@ -53,21 +53,21 @@ El plugin implementa tres contratos (hosts), cada uno con **vfuncs puras** (= `_
 
 ### Los callbacks del Run
 
-Las 2 vfuncs no-puras de `RunHost` son envoltorios `boost::function` que invocan métodos de `PWExtensionFilterModule`:
+Las 2 vfuncs no-puras de `RunHost` son envoltorios `boost::function` que invocan métodos de `ExtensionFilterModule`:
 ```
-boost::_mfi::mf<void (Planeswalker::PWExtensionFilterModule::*)(void), ...>
+boost::_mfi::mf<void (Motor::ExtensionFilterModule::*)(void), ...>
 ```
 → el **run** del plugin se dispara como un callback `boost::function` que llama a un método del módulo.
 
 ### Módulo y gestor
 
-- **`PWExtensionFilterModule`** (~224 B): el **módulo** (plugin) — `shared_ptr` de contexto (+8), dos sub-objetos (+24/+80), **versión** (`WORD` en +72/+128), y carga/init vía `sub_102A68A20` → `sub_102A53638`.
-- **`PWExtensionFilterModuleManager`** (40 B = `operator new(0x28)`): el **gestor**; guarda un **singleton global** (`qword_104D70CE0`) con una lista de módulos.
+- **`ExtensionFilterModule`** (~224 B): el **módulo** (plugin) — `shared_ptr` de contexto (+8), dos sub-objetos (+24/+80), **versión** (`WORD` en +72/+128), y carga/init vía `sub_102A68A20` → `sub_102A53638`.
+- **`ExtensionFilterModuleManager`** (40 B = `operator new(0x28)`): el **gestor**; guarda un **singleton global** (`qword_104D70CE0`) con una lista de módulos.
 
 ### Resumen del contrato
 
 ```
-carga:  PWExtensionFilterModuleManager (singleton) → crea PWExtensionFilterModule
+carga:  ExtensionFilterModuleManager (singleton) → crea ExtensionFilterModule
 ciclo:  Initialize()  →  Run() (callback boost::function)  →  Terminate()
         (puras virtuales implementadas por el plugin)
 ```
@@ -78,7 +78,7 @@ Es un **sistema de plugins** estándar: el host define la interfaz (puras virtua
 
 ## 3. Red AILIA (inferencia de IA)
 
-### `PWAILIANetwork` — 8 vfuncs = envoltorio de la API AILIA
+### `AILIANetwork` — 8 vfuncs = envoltorio de la API AILIA
 
 | vfunc | Dirección | Interfaz AILIA equivalente |
 |---|---|---|
@@ -93,7 +93,7 @@ Es un **sistema de plugins** estándar: el host define la interfaz (puras virtua
 
 ### Estructura
 
-- `PWAILIANetwork` guarda un **contexto de red de 112 B** (`operator new(0x70)` en el ctor, +8).
+- `AILIANetwork` guarda un **contexto de red de 112 B** (`operator new(0x70)` en el ctor, +8).
 - Ese contexto contiene las **listas de blobs de entrada/salida**:
   - inputs: `*(ctx+8)` / `*(ctx+16)` (begin/end).
   - outputs: `*(ctx+32)` / `*(ctx+40)`.
@@ -111,7 +111,7 @@ ailiaNetworkGetOutputBlob       → GetOutputBlob  (v5)
 ailiaNetworkPredict/Compute     → Run/Compute   (v7)
 ```
 
-Es decir, `PWAILIANetwork` es un **wrapper C++ fino** sobre la API C de AILIA, y `PWAiDisturbanceImageGenerator`/`PWTimeLapseAiDisturbanceFilter` lo usan para ejecutar modelos de generación de imagen.
+Es decir, `AILIANetwork` es un **wrapper C++ fino** sobre la API C de AILIA, y `AiDisturbanceImageGenerator`/`TimeLapseAiDisturbanceFilter` lo usan para ejecutar modelos de generación de imagen.
 
 ---
 
@@ -119,6 +119,6 @@ Es decir, `PWAILIANetwork` es un **wrapper C++ fino** sobre la API C de AILIA, y
 
 | Interfaz | Mecanismo | Contrato |
 |---|---|---|
-| **UI** | Ventana/Vista/Attachment | `PWView` (119 vfuncs) = widget; `PWAttachment` (3 vfuncs) = acoplamiento; MVC en Urza |
+| **UI** | Ventana/Vista/Attachment | `View` (119 vfuncs) = widget; `Attachment` (3 vfuncs) = acoplamiento; MVC en Interfaz |
 | **Plugin de filtro** | clases puras virtuales | `Initialize`/`Run`/`Terminate` + callback `boost::function`; gestor singleton |
 | **AILIA** | vfuncs 1:1 con la API C | `GetInput/OutputCount/Blob` + `Run/Compute`; contexto de red de 112 B |

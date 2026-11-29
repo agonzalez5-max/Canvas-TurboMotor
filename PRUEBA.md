@@ -1,6 +1,6 @@
 # Paquete ejecutable de prueba — motor de pincel (clean-room)
 
-Prototipo **educativo** en C++17 que implementa y **prueba** los conceptos extraídos de CLIP STUDIO PAINT (sin usar su binario; código propio). Sin dependencias externas: escribe un PNG con deflate "stored".
+Prototipo **educativo** en C++17 que implementa y **prueba** los conceptos extraídos de la aplicación de referencia (sin usar su binario; código propio). Sin dependencias externas: escribe un PNG con deflate "stored".
 
 ## Compilar y ejecutar
 
@@ -23,16 +23,16 @@ Genera `test.png` (800×600 RGBA) con los 3 trazos dibujados.
 
 ## Qué prueba (mapeo a lo analizado)
 
-| Concepto implementado | Clase de CLIP STUDIO analizada |
+| Concepto implementado | Clase analizada |
 |---|---|
-| Lienzo por **baldosas** de 256px | `PWCanvas` + tileado |
-| Baldosa (buffer RGBA) | `PWBrushOffscreenSet` |
-| Pincel con **dureza** (núcleo duro + caída suave) | `PWBrushStyle` |
-| **Estampa** ("dab") de la punta | `PWBrushDraw` |
-| **Trazo**: interpolación + espaciado adaptativo (acumula distancia) | `PWBrushPlot` / `PWBrushToolStroke` |
-| **Dinámica**: presión → tamaño/opacidad, velocidad → espaciado | `PWBrushParameterEffector` / `PWBrushVelocityMeasure` |
-| **Modos de mezcla**: normal, multiply, grayscale | `PWBrushComposite` / `PWCompositeGray` |
-| **Undo** por comando + región (límite 200) | `PWDoCommand` / `PWUndoModel` |
+| Lienzo por **baldosas** de 256px | `Canvas` + tileado |
+| Baldosa (buffer RGBA) | `BrushOffscreenSet` |
+| Pincel con **dureza** (núcleo duro + caída suave) | `BrushStyle` |
+| **Estampa** ("dab") de la punta | `BrushDraw` |
+| **Trazo**: interpolación + espaciado adaptativo (acumula distancia) | `BrushPlot` / `BrushToolStroke` |
+| **Dinámica**: presión → tamaño/opacidad, velocidad → espaciado | `BrushParameterEffector` / `BrushVelocityMeasure` |
+| **Modos de mezcla**: normal, multiply, grayscale | `BrushComposite` / `CompositeGray` |
+| **Undo** por comando + región (límite 200) | `DoCommand` / `UndoModel` |
 
 ## Cómo se verifica
 

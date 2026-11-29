@@ -1,6 +1,0 @@
-PWElement_ctor	0x103671574
-PWModel_ctor	0x1021250c0
-PWUndoModel_ctor	0x103399f98
-PWDoCommand_ctor	0x103202ee4
-PWView_ctor	0x1021bb384
-PWController_ctor	0x1020b5f8c

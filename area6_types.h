@@ -1,4 +1,4 @@
-struct PWToolOperation {
+struct ToolOperation {
   void *vptr;
   __int64 f08;
   __int64 f10;

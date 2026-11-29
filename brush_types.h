@@ -1,4 +1,4 @@
-struct PWVectorDraw {
+struct VectorDraw {
   void *vptr;
   __int64 f08;
   __int64 f10;
@@ -10,7 +10,7 @@ struct PWVectorDraw {
   __int64 f40;
 };
 
-struct PWBrushOffscreenSet {
+struct BrushOffscreenSet {
   void *vptr;
   __int64 slots[50];
   __int64 f198;
@@ -23,7 +23,7 @@ struct PWBrushOffscreenSet {
   __int64 f1D0;
 };
 
-struct PWBrushStyle {
+struct BrushStyle {
   void *vptr;
   __int64 f08[15];
   int flags;
@@ -31,7 +31,7 @@ struct PWBrushStyle {
   __int64 f88[215];
 };
 
-struct PWBrushDraw {
+struct BrushDraw {
   void *vptr;
   __int64 base_08;
   __int64 base_10;
@@ -41,7 +41,7 @@ struct PWBrushDraw {
   __int64 base_30;
   __int64 base_38;
   __int64 base_40;
-  PWBrushStyle *m_brushStyle;
+  BrushStyle *m_brushStyle;
   void *m_brushStyleCtrl;
   void *m_f88;
   void *m_f88Ctrl;
@@ -59,7 +59,7 @@ struct PWBrushDraw {
   __int64 m_f216;
   int m_default224;
   int m_f228;
-  PWBrushOffscreenSet *m_offscreenSet;
+  BrushOffscreenSet *m_offscreenSet;
   void *m_offscreenSetCtrl;
   __int64 m_f248;
   int m_flag256;

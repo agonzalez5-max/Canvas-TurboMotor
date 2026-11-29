@@ -1,4 +1,4 @@
-0x10310efdc	__int64 __fastcall sub(PWDataStream *this)	PWDataStream__ctor
-0x103494b4c	__int64 __fastcall sub(PWDocumentOpenDB *this, __int64 a2, __int64 a3)	PWDocumentOpenDB__ctor
-0x103110bf4	__int64 __fastcall sub(PWExportStream *this, void *a2)	PWExportStream__ctor
-0x103115520	__int64 __fastcall sub(PWImportStream *this, void *a2)	PWImportStream__ctor
+0x10310efdc	__int64 __fastcall sub(DataStream *this)	DataStream__ctor
+0x103494b4c	__int64 __fastcall sub(DocumentOpenDB *this, __int64 a2, __int64 a3)	DocumentOpenDB__ctor
+0x103110bf4	__int64 __fastcall sub(ExportStream *this, void *a2)	ExportStream__ctor
+0x103115520	__int64 __fastcall sub(ImportStream *this, void *a2)	ImportStream__ctor

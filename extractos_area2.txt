@@ -1,0 +1,3 @@
+BrushComposite_ctor	0x1024854e0
+BrushPlot_ctor	0x1024b3ffc
+BrushDrawUnit_ctor	0x1024a57dc

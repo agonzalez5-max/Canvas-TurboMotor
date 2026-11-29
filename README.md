@@ -1,8 +1,8 @@
-# Índice maestro — Ingeniería inversa del motor de lienzo de CLIP STUDIO PAINT
+# Índice maestro — Ingeniería inversa del motor de lienzo
 
-> Proyecto **educativo** de ingeniería inversa sobre el binario macOS arm64 de **CLIP STUDIO PAINT 1.5** (nombre interno `Planeswalker`), guiado por el MCP de **IDA Pro** (`ida-pro-mcp` en `127.0.0.1:13337`).
+> Proyecto **educativo** de ingeniería inversa sobre el binario macOS arm64 de una aplicación comercial de ilustración (1.5), guiado por el MCP de **IDA Pro** (`ida-pro-mcp` en `127.0.0.1:13337`).
 >
-> Binario: `CLIP STUDIO PAINT` · **368 380 funciones** · 54 745 cadenas · 2 084 clases `Planeswalker` · 2 543 clases con vtable.
+> Banco: **368 380 funciones** · 54 745 cadenas · 2 084 clases · 2 543 clases con vtable.
 
 ## Resultado en una línea
 
@@ -14,7 +14,7 @@ Se reconstruyó la arquitectura completa del motor de dibujo/cómic: **documento
 
 | Documento | Contenido |
 |---|---|
-| **[REPORT.md](REPORT.md)** | Núcleo del motor de dibujo: `PWBrushDraw` + punta + offscreen, pipeline de trazo, canvas y render GL. |
+| **[REPORT.md](REPORT.md)** | Núcleo del motor de dibujo: `BrushDraw` + punta + offscreen, pipeline de trazo, canvas y render GL. |
 | **[ARQUITECTURA.md](ARQUITECTURA.md)** | Diagrama de arquitectura **de inicio a fin** (Mermaid + clases). |
 | **[arquitectura.svg](arquitectura.svg)** | Diagrama **SVG autocontenido** (abre en cualquier navegador). |
 | **[ANALISIS.md](ANALISIS.md)** | Motor de lienzo + **barra de herramientas** + inventario de funcionalidad + hoja de ruta. |
@@ -22,32 +22,31 @@ Se reconstruyó la arquitectura completa del motor de dibujo/cómic: **documento
 | **[FUNCIONALIDAD.md](FUNCIONALIDAD.md)** | Inventario funcional por subsistema (filtros, color, 3D, texto, IA, materiales…). |
 | **[PROFUNDIZACION.md](PROFUNDIZACION.md)** | **Profundización** de los 10 subsistemas (jerarquías, layouts, algoritmos). |
 | **[INTERFACES.md](INTERFACES.md)** | Las tres **interfaces**: UI (ventana/vista/attachment), plugin de filtro, red AILIA. |
-| **[replica-mac/](replica-mac/README.md)** | **Réplica ejecutable macOS**: auditoría del material, plan por fases, arquitectura y esqueleto nativo M0 que compila y arranca. |
 
 ## 🗺️ Arquitectura (resumen)
 
 ```
-Documento .clip (Odyssey ODC chunks) ⇄ PWDataStream/PWDocumentOpenDB
-  └── árbol PWElement → capas (PWLayer/PWLayerComp) + canvas (PWCanvas/items)
-        └── PWLayerRender (composición por capas, modos PWComposite*)
-Pincel (PWBrushDraw + PWBrushStyle/punta + PWBrushParameterEffector×15
+Documento .clip (Serializacion C chunks) ⇄ DataStream/DocumentOpenDB
+  └── árbol Element → capas (Layer/LayerComp) + canvas (Canvas/items)
+        └── LayerRender (composición por capas, modos Composite*)
+Pincel (BrushDraw + BrushStyle/punta + BrushParameterEffector×15
         + efectos: dureza/desenfoque/acuarela/spray/patrón)
-Captura (PWBrushTrackingTool/PWBrushToolStroke/PWBrushTrackingCollect/PWBrushVelocityMeasure)
-Render (PW3DCOpenGLRenderer/RenderingManager/BufferManager + PWBrushDrawUnit en hilos)
-Herramientas (PWToolOperation/PWToolFactory/PWToolManager/PWToolVariant)
-UI (PWWindow/PWView/PWAttachment + capa Urza::UR* MVC)
+Captura (BrushTrackingTool/BrushToolStroke/BrushTrackingCollect/BrushVelocityMeasure)
+Render (3DCOpenGLRenderer/RenderingManager/BufferManager + BrushDrawUnit en hilos)
+Herramientas (ToolOperation/ToolFactory/ToolManager/ToolVariant)
+UI (Window/View/Attachment + capa Interfaz::UR* MVC)
 ```
 
 **Patrones**: MVC + Command (undo) + Element-tree + Factory + GPU batching + hilos + serialización chunk/cell tolerante a versiones.
 
 ## 🎯 Hallazgos clave
 
-1. **El pincel es vectorial**: `PWBrushDraw` hereda de `PWVectorDraw`.
-2. **Render paralelo**: `PWBrushDrawUnit` se rasteriza en hilos `boost::thread`.
-3. **La punta tiene ~15 efectores** (`PWBrushParameterEffector`) — uno por parámetro (presión/velocidad → valor).
+1. **El pincel es vectorial**: `BrushDraw` hereda de `VectorDraw`.
+2. **Render paralelo**: `BrushDrawUnit` se rasteriza en hilos `boost::thread`.
+3. **La punta tiene ~15 efectores** (`BrushParameterEffector`) — uno por parámetro (presión/velocidad → valor).
 4. **Acuarela = simulación de doble buffer** (agua + pigmento).
 5. **Gestión de color sí existe** (LUT + CMYK), no falta.
-6. **Interoperabilidad**: importa pinceles **ABR de Photoshop** (`PWImportAbr`).
+6. **Interoperabilidad**: importa pinceles **ABR de Photoshop** (`ImportAbr`).
 7. **IA** vía framework **AILIA** (generación de imagen).
 8. **Filtros extensibles por plugins** (Initialize/Run/Terminate).
 
@@ -55,44 +54,55 @@ UI (PWWindow/PWView/PWAttachment + capa Urza::UR* MVC)
 
 ## 🧩 Artefactos generados
 
-### Pseudocódigo tipado — `decomp_typed/` (95 funciones)
+### Extractos tipados — `extractos/` (95 funciones)
 
-Pseudocódigo Hex-Rays **legible** (con `this->campo` y nombres descriptivos), cubriendo pincel, captura, canvas, capas, filtros, color, 3D, serialización y más.
+Extractos **legibles** (con `this->campo` y nombres descriptivos), cubriendo pincel, captura, canvas, capas, filtros, color, 3D, serialización y más.
 
 ### Estructuras reconstruidas — `*_types.h`
 
 Definiciones C de las clases (tamaños/offsets), declaradas en el IDB:
-`brush_types.h` · `brush_pipeline.h` · `canvas_types.h` · `base_types.h` · `layer_types.h` · `filter_types.h` · `color_types.h` · `d3_types.h` · `ser_types.h` · `area*.h` · `PWBrushDraw.h`.
+`brush_types.h` · `brush_pipeline.h` · `canvas_types.h` · `base_types.h` · `layer_types.h` · `filter_types.h` · `color_types.h` · `d3_types.h` · `ser_types.h` · `area*.h` · `BrushDraw.h`.
 
 ### Volcados crudos (base de datos local)
 
 | Archivo | Contenido |
 |---|---|
-| `names.tsv` / `names_demangled.tsv` | 128 341 símbolos (crudos + demangled) |
-| `strings.txt` | 54 745 cadenas |
-| `rtti_report.tsv` | jerarquía RTTI + vfuncs de 2 543 clases |
-| `vtable_addr.tsv` | tabla clase → vtable |
-| `pw_classes.txt` | 2 084 clases de `Planeswalker` |
+| `nombres.tsv` / `nombres_legibles.tsv` | 128 341 símbolos (crudos y legibles); la columna codificada conserva longitudes antiguas |
+| `cadenas.txt` | 54 745 cadenas |
+| `tipos.tsv` | jerarquía RTTI + vfuncs de 2 543 clases |
+| `funciones_virtuales.tsv` | tabla clase → vtable |
+| `clases.txt` | 2 084 clases |
 
 ### Scripts reutilizables
 
 | Script | Uso |
 |---|---|
-| `ida_mcp.py` | cliente MCP (handshake + `tools/call`) |
-| `apply_types.py` | declara structs + set_type + rename + recompila + decompila |
-| `decompile_batch.py` | descompila una lista de direcciones |
-| `analyze_classes.py` | reconstruye RTTI + vtables de todas las clases |
-| `dump_names.py` / `dump_strings.py` | vuelca namelist y cadenas |
+| `puente.py` | cliente MCP (handshake + `tools/call`) |
+| `aplicar_tipos.py` | declara structs + set_type + rename + recompila + decompila |
+| `extraer_lote.py` | descompila una lista de direcciones |
+| `analizar_clases.py` | reconstruye RTTI + vtables de todas las clases |
+| `volcar_nombres.py` / `volcar_cadenas.py` | vuelca nombres y cadenas |
 
 ---
 
+## 🏷️ Origen y saneado
+
+Los nombres venían con prefijos cortos de la aplicación (`PW`, `UR`, `OD`, `C3D`) y con espacios de
+nombre propios. Aquí se eliminaron los prefijos y se tradujeron los espacios: `Motor`, `Interfaz`
+(UI), `Serializacion` y `TresD` (3D). El nombre de la aplicación no se usa como reclamo: aparece sólo
+donde es literal, en rutas y en cadenas del volcado.
+
+Los extractos no compilan: los nombres que empiezan por dígito (`3DCOpenGLRenderer`) siguen así para
+parecerse al original. El texto es una reconstrucción; la licencia MIT de este repositorio cubre la
+reconstrucción y los documentos, no la aplicación de la que salen.
+
 ## 🔁 Cómo continuar / reproducir
 
-1. **Reconectar** al MCP: verifica `server_health` (puerto `13337`), luego `python3 ida_mcp.py tools/call '{"name":"server_health","arguments":{}}'`.
-2. **Añadir una clase nueva**: `apply_types.py <header.h> <items.tsv>` con el formato `addr<TAB>signature<TAB>name`.
-3. **Descompilar algo**: `python3 decompile_batch.py <archivo.txt>` (líneas `label<TAB>addr`).
+1. **Reconectar** al MCP: verifica `server_health` (puerto `13337`), luego `python3 puente.py tools/call '{"name":"server_health","arguments":{}}'`.
+2. **Añadir una clase nueva**: `aplicar_tipos.py <header.h> <items.tsv>` con el formato `addr<TAB>signature<TAB>name`.
+3. **Descompilar algo**: `python3 extraer_lote.py <archivo.txt>` (líneas `label<TAB>addr`).
 4. Los **tipos/renombres persisten en el IDB** — guardar con `Ctrl+W`.
 
 ## ⚠️ Nota
 
-Todo el material es para **fines educativos**. El pseudocódigo pertenece a CELSYS; no debe usarse para reproducir o redistribuir la aplicación propietaria.
+Todo el material es para **fines educativos**. Los extractos pertenecen al autor de la aplicación; no deben usarse para reproducir o redistribuir la aplicación propietaria.

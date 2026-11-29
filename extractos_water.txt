@@ -1,0 +1,4 @@
+BrushDraw_WaterStep1_0x4254	0x1024a4254
+BrushDraw_WaterStep2_0x4470	0x1024a4470
+BrushDraw_WaterStep3_0x4520	0x1024a4520
+BrushDraw_WaterStep4_0x4b70	0x1024a4b70

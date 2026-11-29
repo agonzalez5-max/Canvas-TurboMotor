@@ -1,4 +1,0 @@
-PWColorManagement_ctor	0x1020a34f0
-PWColorManagementModule_ctor	0x1020a7ad0
-PWColorManagementInfoset_ctor	0x1020a7920
-PWColorSet_ctor	0x1031cfd70

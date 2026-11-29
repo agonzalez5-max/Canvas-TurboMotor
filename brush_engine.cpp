@@ -1,15 +1,15 @@
 // brush_engine.cpp — prototipo educativo (clean-room) que prueba los conceptos
-// extraídos de CLIP STUDIO PAINT vía IDA Pro.
+// extraídos de la aplicación de referencia vía IDA Pro.
 //
 // Mapeo conceptual → clase analizada:
-//   Canvas  (lienzo por baldosas 256px)        ~ PWCanvas + tileado
-//   Tile                                        ~ PWBrushOffscreenSet (slot/buffer)
-//   Brush (punta con dureza)                    ~ PWBrushStyle
-//   stamp() (estampa "dab")                     ~ PWBrushDraw
-//   stroke() (colocar estampas con espaciado)   ~ PWBrushPlot / PWBrushToolStroke
-//   Dynamics (presión/velocidad → tamaño/opac.) ~ PWBrushParameterEffector
-//   blend() (normal/multiply/grayscale)         ~ PWBrushComposite / PWCompositeGray
-//   UndoStack (comando + región)                ~ PWDoCommand / PWUndoModel
+//   Canvas  (lienzo por baldosas 256px)        ~ Canvas + tileado
+//   Tile                                        ~ BrushOffscreenSet (slot/buffer)
+//   Brush (punta con dureza)                    ~ BrushStyle
+//   stamp() (estampa "dab")                     ~ BrushDraw
+//   stroke() (colocar estampas con espaciado)   ~ BrushPlot / BrushToolStroke
+//   Dynamics (presión/velocidad → tamaño/opac.) ~ BrushParameterEffector
+//   blend() (normal/multiply/grayscale)         ~ BrushComposite / CompositeGray
+//   UndoStack (comando + región)                ~ DoCommand / UndoModel
 //
 // Sin dependencias externas: escribe PNG con deflate "stored" (sin compresión).
 
@@ -241,7 +241,7 @@ static double tipAlpha(double d, double hardness) {
     return 1.0 - t * t * (3.0 - 2.0 * t);  // smoothstep
 }
 
-// Estampa la punta en (x,y) con tamaño y presión dadas (~ PWBrushDraw).
+// Estampa la punta en (x,y) con tamaño y presión dadas (~ BrushDraw).
 static void stamp(Canvas& cv, const Brush& b, const Dynamics& dyn, double x, double y,
                   double pressure, double size, long& placed) {
     double r = size;
@@ -266,7 +266,7 @@ static void stamp(Canvas& cv, const Brush& b, const Dynamics& dyn, double x, dou
 
 struct StrokePoint { Vec2 p; double pressure; };
 
-// Coloca estampas a lo largo de la polilínea con espaciado adaptativo (~ PWBrushPlot).
+// Coloca estampas a lo largo de la polilínea con espaciado adaptativo (~ BrushPlot).
 static long stroke(Canvas& cv, const Brush& b, const Dynamics& dyn,
                    const std::vector<StrokePoint>& pts) {
     long placed = 0;

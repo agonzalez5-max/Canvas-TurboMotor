@@ -1,0 +1,4 @@
+BrushTrackingCollect_ctor	0x1028ee0d0
+BrushVelocityMeasure_ctor	0x1028f1fd8
+BrushTool_ctor	0x102888390
+BrushTrackingTool_ctor	0x1028eec00

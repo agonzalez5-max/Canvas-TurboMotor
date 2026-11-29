@@ -1,3 +1,0 @@
-PWWindow_ctor	0x1021de134
-PWAttachment_ctor	0x10208d388
-PWViewAttachment_ctor	0x1021d3014

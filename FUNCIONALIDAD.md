@@ -5,7 +5,7 @@
 
 ## Resumen ejecutivo
 
-CLIP STUDIO PAINT no es solo un editor de píxeles: es una **suite de ilustración/cómic/anime** con estos subsistemas (conteo de clases reconstruido):
+La aplicación de referencia no es solo un editor de píxeles: es una **suite de ilustración/cómic/anime** con estos subsistemas (conteo de clases reconstruido):
 
 | Subsistema | Clases | Función |
 |---|---|---|
@@ -21,83 +21,83 @@ CLIP STUDIO PAINT no es solo un editor de píxeles: es una **suite de ilustraci�
 | **IA** | AILIA + AiDisturbance | generación/asistencia por red neuronal |
 | **Lotes** | ~3 | procesamiento por lotes |
 | **Publicación** | BookBinding* | export a libro/eBook/Kindle |
-| **UI (Urza)** | **~972** | controladores, vistas, diálogos |
+| **UI (Interfaz)** | **~972** | controladores, vistas, diálogos |
 
 ---
 
 ## 1. Sistema de filtros / efectos
 
-**Desenfoques**: `PWFilterGaussBlur`/`PWGaussianBlurFilterPass` (gaussiano), `PWLateralBlurFilterPass` (movimiento), `PWRadialBlurFilterPass` (zoom), `PWLensBlurFilterPass` (profundidad de campo).
+**Desenfoques**: `FilterGaussBlur`/`GaussianBlurFilterPass` (gaussiano), `LateralBlurFilterPass` (movimiento), `RadialBlurFilterPass` (zoom), `LensBlurFilterPass` (profundidad de campo).
 
-**Nitidez/realce**: `PWUnsharpMaskFilterPass` (máscara de enfoque), `PWGlowEffectFilterPass` (resplandor).
+**Nitidez/realce**: `UnsharpMaskFilterPass` (máscara de enfoque), `GlowEffectFilterPass` (resplandor).
 
-**Geométricos/artísticos**: `PWCrystalizeFilterPass` (mosaico), `PWInflateFilterPass`, `PWDropShadowFilterPass`, `PWNoiseFilterPass`, `PWFilmCameraStyleFilterPass`, `PWFlowBasedAbstractionFilterPass` (abstracción), `PWDrawingExtractionFilterPass` (extracción de línea), `PWChromaticAberrationFilterPass`.
+**Geométricos/artísticos**: `CrystalizeFilterPass` (mosaico), `InflateFilterPass`, `DropShadowFilterPass`, `NoiseFilterPass`, `FilmCameraStyleFilterPass`, `FlowBasedAbstractionFilterPass` (abstracción), `DrawingExtractionFilterPass` (extracción de línea), `ChromaticAberrationFilterPass`.
 
-**Color**: `PWHSVColorFilter` (matiz/sat/valor), `PWSepiaColorFilter`, `PWLookupTableColorFilter` (**LUT**), `PWThresholdFilterHandler` (umbral), `PWBinarizationFilterHandler` (binarización), `PWColorTransferFilterHandler` (transferencia de color), `PWChromaticAdaptationTransformColorFilter` (adaptación cromática).
+**Color**: `HSVColorFilter` (matiz/sat/valor), `SepiaColorFilter`, `LookupTableColorFilter` (**LUT**), `ThresholdFilterHandler` (umbral), `BinarizationFilterHandler` (binarización), `ColorTransferFilterHandler` (transferencia de color), `ChromaticAdaptationTransformColorFilter` (adaptación cromática).
 
-**Pipeline**: `PWRasterFilterPass`/`PWRasterFilterPassHandler`/`PWRasterFilterRunInfo`/`PWRasterFilterRunResult` = filtros **por pasadas** sobre raster.
+**Pipeline**: `RasterFilterPass`/`RasterFilterPassHandler`/`RasterFilterRunInfo`/`RasterFilterRunResult` = filtros **por pasadas** sobre raster.
 
-**Extensibilidad**: `PWExtensionFilterModule`/`PWExtensionFilterModuleManager`/`PWExtensionFilterReinforcement` → los filtros se pueden añadir **como plugins/extensiones**.
+**Extensibilidad**: `ExtensionFilterModule`/`ExtensionFilterModuleManager`/`ExtensionFilterReinforcement` → los filtros se pueden añadir **como plugins/extensiones**.
 
 ## 2. Vector + texto (CJK)
 
-- **Dibujo vectorial**: `PWVectorDraw` (base) → `PWBrushDraw`/`PWLiquify`; `PWVectorStroke`, `PWDrawVectorFill`.
-- **Motor de glifos** (`PWGlyph*`): imágenes de glifo en Mono/Gray/GrayOversampling (`PWGlyphImageMono/Gray/GrayOversampling`), generación (`PWGlyphGenerator`).
-- **Composición tipográfica** (`PWGlyphPlacement*`, ~40 clases): kerning, justificación, alineación, **ajuste de palabra horizontal/vertical**, **ruby**, posicionamiento de marcas, compresión de espacios, métricas alternas. Es decir: soporte completo de **texto vertical y ruby** (típico del manga japonés).
+- **Dibujo vectorial**: `VectorDraw` (base) → `BrushDraw`/`Liquify`; `VectorStroke`, `DrawVectorFill`.
+- **Motor de glifos** (`Glyph*`): imágenes de glifo en Mono/Gray/GrayOversampling (`GlyphImageMono/Gray/GrayOversampling`), generación (`GlyphGenerator`).
+- **Composición tipográfica** (`GlyphPlacement*`, ~40 clases): kerning, justificación, alineación, **ajuste de palabra horizontal/vertical**, **ruby**, posicionamiento de marcas, compresión de espacios, métricas alternas. Es decir: soporte completo de **texto vertical y ruby** (típico del manga japonés).
 
 ## 3. Tonos de trama (manga)
 
-`PWTone` + `PWToneDraw` + `PWToneRenderer` + `PWToneWorkData` + `PWToneGradationBar` → **tramas de puntos/líneas** (screen tones) con degradado.
+`Tone` + `ToneDraw` + `ToneRenderer` + `ToneWorkData` + `ToneGradationBar` → **tramas de puntos/líneas** (screen tones) con degradado.
 
 ## 4. Color (gestión completa)
 
-- **Gestión de color**: `PWColorManagement` + `PWColorManagementModule` + `PWColorManagementInfoset` (perfiles/espacios de color).
-- **CMYK**: `PWCMYKColor` + `PWColorManagement` → soporte de impresión CMYK.
-- **Pickers**: `PWColorPickerCtrl` con variantes **circular/lineal × 1D/2D**, `PWColorCircleController/View`, `PWColorChartCtrl`.
-- **Paletas**: `PWColorSet`, `PWColorPaletteExtraction` (extraer paleta de imagen), `PWColorReduction`/`PWColorReductionFromPalette` (reducir a paleta), `PWColorHistoryManager` (historial).
-- **Mezcla**: `PWColorBlendCtrl` (mezcla de colores), `PWColorGuideCtrl`.
+- **Gestión de color**: `ColorManagement` + `ColorManagementModule` + `ColorManagementInfoset` (perfiles/espacios de color).
+- **CMYK**: `CMYKColor` + `ColorManagement` → soporte de impresión CMYK.
+- **Pickers**: `ColorPickerCtrl` con variantes **circular/lineal × 1D/2D**, `ColorCircleController/View`, `ColorChartCtrl`.
+- **Paletas**: `ColorSet`, `ColorPaletteExtraction` (extraer paleta de imagen), `ColorReduction`/`ColorReductionFromPalette` (reducir a paleta), `ColorHistoryManager` (historial).
+- **Mezcla**: `ColorBlendCtrl` (mezcla de colores), `ColorGuideCtrl`.
 
 ## 5. Materiales (catálogo + PBR)
 
-- **Gestión**: `PWMaterial` + `PWMaterialManager` + `PWMaterialList` + `PWMaterialEnumerator` + `PWMaterialChildList`.
-- **Catálogo/descarga**: `PWCatalogMaterial` + `PWCatalogMaterialDBItem` + `PWDownloadToolVariantManager` (materiales descargables).
-- **Archivo**: `PWFileMaterial` + `PWFileMaterialUtility`.
-- **3D**: `PW3DDPBRMaterialParam` (PBR) + `PW3DDPhongMaterialParam` (Phong) → materiales físicos para 3D.
-- **Procesado**: `PWMaterialJobInfo`/`PWMaterialJobProgressInfo*` → trabajos de material en segundo plano.
+- **Gestión**: `Material` + `MaterialManager` + `MaterialList` + `MaterialEnumerator` + `MaterialChildList`.
+- **Catálogo/descarga**: `CatalogMaterial` + `CatalogMaterialDBItem` + `DownloadToolVariantManager` (materiales descargables).
+- **Archivo**: `FileMaterial` + `FileMaterialUtility`.
+- **3D**: `3DDPBRMaterialParam` (PBR) + `3DDPhongMaterialParam` (Phong) → materiales físicos para 3D.
+- **Procesado**: `MaterialJobInfo`/`MaterialJobProgressInfo*` → trabajos de material en segundo plano.
 
 ## 6. 3D (subsistema completo)
 
-- **Escena**: cámaras (`PW3DCameraInfo`, nodos, tracks), luces (`PW3DDLightsInfo`), niebla (`PW3DDFogInfo`), viewport (`PW3DDViewport`).
-- **Personajes/maniquíes**: `PW3DCharacterInfo`, `PW3DDessindollConfig/Info` (maniquí), `PW3DCharacterLayerObjectUtility`.
-- **Geometría**: `PW3DDMeshDataT`, `PW3DDVertexData`, `PW3DDDrawElem`, `PW3DIIndexBuffer`/`PW3DIVertexBuffer`/`PW3DIRenderBuffer`/`PW3DIFrameBuffer`.
-- **Material/iluminación**: PBR/Phong (ver §5), `PW3DDFoilStamping` (estampado).
-- **Física**: `PW3DIPhysicsSimulationManager` (simulación física).
-- **Render**: `PW3DCOpenGL*` (OpenGL) + shaders (`PW3DIOpenGLShader`, `PW3DCOpenGLShaderManager`).
+- **Escena**: cámaras (`3DCameraInfo`, nodos, tracks), luces (`3DDLightsInfo`), niebla (`3DDFogInfo`), viewport (`3DDViewport`).
+- **Personajes/maniquíes**: `3DCharacterInfo`, `3DDessindollConfig/Info` (maniquí), `3DCharacterLayerObjectUtility`.
+- **Geometría**: `3DDMeshDataT`, `3DDVertexData`, `3DDDrawElem`, `3DIIndexBuffer`/`3DIVertexBuffer`/`3DIRenderBuffer`/`3DIFrameBuffer`.
+- **Material/iluminación**: PBR/Phong (ver §5), `3DDFoilStamping` (estampado).
+- **Física**: `3DIPhysicsSimulationManager` (simulación física).
+- **Render**: `3DCOpenGL*` (OpenGL) + shaders (`3DIOpenGLShader`, `3DCOpenGLShaderManager`).
 
 ## 7. IA (red neuronal AILIA)
 
-- `PWAILIAEnvironment` + `PWAILIANetwork` → framework de inferencia **AILIA**.
-- `PWAiDisturbanceImageGenerator` + `PWAiDisturbanceLayerFactory` + `Urza::URAiDisturbanceImageGenerator` → generación de imagen asistida por IA.
-- `PWTimeLapseAiDisturbanceFilter` → filtro IA en time-lapse.
+- `AILIAEnvironment` + `AILIANetwork` → framework de inferencia **AILIA**.
+- `AiDisturbanceImageGenerator` + `AiDisturbanceLayerFactory` + `Interfaz::AiDisturbanceImageGenerator` → generación de imagen asistida por IA.
+- `TimeLapseAiDisturbanceFilter` → filtro IA en time-lapse.
 
 ## 8. Animación
 
-- **Celdas**: `PWAnimation*` (cel, onion skin: `URAnimationOnionSkinSettingDialogBox`, presets).
-- **Timeline**: `PWTimeLine*` (31 clases) + `PWTimeLapse*`.
+- **Celdas**: `Animation*` (cel, onion skin: `AnimationOnionSkinSettingDialogBox`, presets).
+- **Timeline**: `TimeLine*` (31 clases) + `TimeLapse*`.
 - **Fotogramas**: `PW*Frame*` (28 clases).
 
 ## 9. Procesamiento por lotes y publicación
 
-- **Lotes**: `PWBatchManager` + `PWBatchPlay` + `PWBatchSource`.
-- **Publicación**: `Urza::URBookBinding*` (encuadernación), export OPF/eBook, **subida a Kindle KDP** (`URBookBindingKindleUploadKDPDialogView`) → flujo de cómic a libro electrónico.
+- **Lotes**: `BatchManager` + `BatchPlay` + `BatchSource`.
+- **Publicación**: `Interfaz::BookBinding*` (encuadernación), export OPF/eBook, **subida a Kindle KDP** (`BookBindingKindleUploadKDPDialogView`) → flujo de cómic a libro electrónico.
 
-## 10. Capa UI (Urza, ~972 clases)
+## 10. Capa UI (Interfaz, ~972 clases)
 
 La UI sigue el mismo patrón MVC (`UR*Controller` + `UR*View` + `UR*DialogBox`), con diálogos específicos por funcionalidad:
-- Filtros con **preview**: `URBinarizationFilterPreviewExecuteFilter`, `URBrightnessAndContrastFilterDialogBox`.
-- Pincel: `URBrushEffectorController/Dialog/View`, `URBrushPatternView`, `URBrushPresetPopupView`.
-- Acciones/atajos: `URActionController`, `URActionSetListView`.
-- Alineación/distribución: `URAlignDistribute*`.
+- Filtros con **preview**: `BinarizationFilterPreviewExecuteFilter`, `BrightnessAndContrastFilterDialogBox`.
+- Pincel: `BrushEffectorController/Dialog/View`, `BrushPatternView`, `BrushPresetPopupView`.
+- Acciones/atajos: `ActionController`, `ActionSetListView`.
+- Alineación/distribución: `AlignDistribute*`.
 
 ---
 

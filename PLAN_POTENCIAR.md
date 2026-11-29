@@ -2,7 +2,7 @@
 
 > Desarrollo de las 16 mejoras del punto 4 de [`ANALISIS.md`](ANALISIS.md).
 > Cada item: **qué · por qué · cómo (algoritmo) · esfuerzo · dependencias**.
-> Conceptos generales de ingeniería gráfica (clean-room); no es código de CLIP STUDIO.
+> Conceptos generales de ingeniería gráfica (clean-room); no es código suyo.
 
 ---
 
@@ -36,7 +36,7 @@ Al terminar:      antes = leerPixels(dirtyRect)
 ```
 - Estructura: `UndoStep { Rect region; Tile[] before; Tile[] after; }`.
 - Comprime `before/after` con RLE o LZ4 (se alinea con el item 13).
-- El histórico `PWUndoModel` (límite 200) pasa a almacenar regiones, no lienzos.
+- El histórico `UndoModel` (límite 200) pasa a almacenar regiones, no lienzos.
 
 **Esfuerzo**: medio · **Depende de**: 2 (tileado) para regiones alineadas a tile.
 
@@ -55,7 +55,7 @@ render(viewport):
   tilesVisibles = intersección(viewport, TileGrid)
   for t in tilesVisibles: dibujar(t.tex en su posición)
 ```
-- El `PWBrushOffscreenSet` (50 slots de buffers) ya es un embrión de esto: cada slot → una baldosa o un buffer de trabajo.
+- El `BrushOffscreenSet` (50 slots de buffers) ya es un embrión de esto: cada slot → una baldosa o un buffer de trabajo.
 - Integrar con **caché de capas** (item 11): la capa es un TileGrid, no una imagen única.
 
 **Esfuerzo**: alto (es estructural) · **Depende de**: nada.
@@ -83,7 +83,7 @@ render(zoom): nivel = -log2(zoom); usar mip[min(nivel, max)]
 
 **Qué**: reducir el espaciado entre estampas en **curvas cerradas** para que no se vean "rosarios" de puntos separados.
 
-**Por qué**: el espaciado fijo por velocidad (`PWBrushVelocityMeasure`) deja huecos en curvas.
+**Por qué**: el espaciado fijo por velocidad (`BrushVelocityMeasure`) deja huecos en curvas.
 
 **Cómo**:
 ```
@@ -93,7 +93,7 @@ para cada trío de puntos p[i-1], p[i], p[i+1]:
 ```
 - `k` = sensibilidad (0 = desactivado). Estampas = interpolar a lo largo de la ruta con `espaciado[i]`.
 
-**Esfuerzo**: bajo · **Depende de**: nada (se integra en `PWBrushPlot`).
+**Esfuerzo**: bajo · **Depende de**: nada (se integra en `BrushPlot`).
 
 ### 5. Mezcla por presión/tilt con histéresis (anti-temblor)
 
@@ -108,7 +108,7 @@ valorSuave = valorSuave + α * (valorObjetivo - valorSuave)   // low-pass, α �
 ```
 - α se modula por velocidad (a más velocidad, más suavizado).
 
-**Esfuerzo**: bajo · **Depende de**: nada (se integra en `PWBrushParameterEffector`).
+**Esfuerzo**: bajo · **Depende de**: nada (se integra en `BrushParameterEffector`).
 
 ### 6. Textura con rotación/acumulación por trazo
 
@@ -122,13 +122,13 @@ valorSuave = valorSuave + α * (valorObjetivo - valorSuave)   // low-pass, α �
 stamp(textura, pos, rotación=ángulo)
 // variante "acumulación": rotación += pasoPorEstampa (scroll de textura)
 ```
-- Guardar la rotación en el `PWBrushDrawUnit` para que el hilo la aplique.
+- Guardar la rotación en el `BrushDrawUnit` para que el hilo la aplique.
 
 **Esfuerzo**: medio · **Depende de**: nada.
 
 ### 7. Acuarela con difusión real (flujo de agua)
 
-**Qué**: pasar del "borde de agua" (doble buffer de `PWBrushWaterEdge`) a una **simulación de flujo** de agua/pigmento entre celdas.
+**Qué**: pasar del "borde de agua" (doble buffer de `BrushWaterEdge`) a una **simulación de flujo** de agua/pigmento entre celdas.
 
 **Por qué**: el borde es un efecto local; la acuarela real se difunde (pigmento migra a zonas húmedas).
 
@@ -162,7 +162,7 @@ display:  lineal → aplicar TRC → matriz → espacio del monitor (perfil ICC)
 print:    working space → CMYK vía perfil ICC (lcms2)
 ```
 - Biblioteca: **lcms2** (estándar de facto) o equivalentes.
-- Guardar el perfil embebido en el `.clip` (los chunks de Odyssey ya permiten etiquetarlo).
+- Guardar el perfil embebido en el `.clip` (los chunks de Serializacion ya permiten etiquetarlo).
 
 **Esfuerzo**: medio-alto · **Depende de**: 9 (lineal), y afecta a todo el pipeline.
 
@@ -177,10 +177,10 @@ print:    working space → CMYK vía perfil ICC (lcms2)
 blend(fg, bg, modo):
     fg_lin = srgbToLinear(fg)   // si viene de 8 bits
     bg_lin = srgbToLinear(bg)
-    out_lin = aplicarModo(fg_lin, bg_lin)   // modos PWComposite* en lineal
+    out_lin = aplicarModo(fg_lin, bg_lin)   // modos Composite* en lineal
     return linearToSrgb(out_lin)
 ```
-- Los `PWComposite*` (matrices de color) se reinterpretan en lineal.
+- Los `Composite*` (matrices de color) se reinterpretan en lineal.
 
 **Esfuerzo**: medio · **Depende de**: 8 (comparten el pipeline de color).
 
@@ -199,7 +199,7 @@ capa de ajuste = nodo con tipo=FILTRO + parámetros; al componer:
 máscara vectorial = Path2D + regla de relleno (even-odd/non-zero);
     al rasterizar la capa, aplicar la máscara como esténcil
 ```
-- Integra con `PWLayerComp`/`PWLayerRender` (ya separan "qué" de "cómo").
+- Integra con `LayerComp`/`LayerRender` (ya separan "qué" de "cómo").
 
 **Esfuerzo**: medio · **Depende de**: 11 (caché para no recalcular el ajuste).
 
@@ -229,7 +229,7 @@ composición: por capa (de abajo a arriba):
 
 **Qué**: rasterizar las estampas del pincel en la **GPU** (compute shader / vertex+instancing), no en CPU multi-hilo con volcado a GL.
 
-**Por qué**: el patrón actual (CPU `PWBrushDrawUnit` en hilos → subir a GL) tiene un cuello de botella de transferencia CPU↔GPU.
+**Por qué**: el patrón actual (CPU `BrushDrawUnit` en hilos → subir a GL) tiene un cuello de botella de transferencia CPU↔GPU.
 
 **Cómo**:
 ```
@@ -244,7 +244,7 @@ opción B (compute):     un compute shader que escriba las estampas directamente
 
 ### 13. Compresión de buffers offscreen y del histórico
 
-**Qué**: comprimir los buffers (`PWBrushOffscreenSet`) y las regiones de undo.
+**Qué**: comprimir los buffers (`BrushOffscreenSet`) y las regiones de undo.
 
 **Por qué**: reduce memoria (lienzos grandes + histórico) y tráfico CPU↔GPU.
 
@@ -269,28 +269,28 @@ opción B (compute):     un compute shader que escriba las estampas directamente
 renderLoop: ... composición del lienzo ...
             dibujar( quad con textura de punta, en la posición del cursor, escala = tamaño )
 ```
-- Reutiliza la textura de la punta ya generada por `PWBrushStyle`.
+- Reutiliza la textura de la punta ya generada por `BrushStyle`.
 
 **Esfuerzo**: bajo · **Depende de**: 11.
 
 ### 15. Variantes de herramienta data-driven
 
-**Qué**: cargar las variantes (`PWToolVariant`) desde **configuración** (JSON/declarativo), no hardcodearlas en factories.
+**Qué**: cargar las variantes (`ToolVariant`) desde **configuración** (JSON/declarativo), no hardcodearlas en factories.
 
 **Por qué**: añadir/editar pinceles sin recompilar.
 
 **Cómo**:
 ```
 variantes.json: [ { id:"lapiz", base:"brush", tamaño:..., textura:"...", dinámica:{...} }, ... ]
-al cargar: PWToolManager lee el JSON y registra PWToolVariant
+al cargar: ToolManager lee el JSON y registra ToolVariant
 ```
-- El `PWToolManagerMap` ya es un mapa; solo hay que alimentarlo con datos externos.
+- El `ToolManagerMap` ya es un mapa; solo hay que alimentarlo con datos externos.
 
 **Esfuerzo**: medio · **Depende de**: nada.
 
 ### 16. Grabación de macros / acciones (replay de comandos)
 
-**Qué**: grabar secuencias de `PWDoCommand` y reproducirlas.
+**Qué**: grabar secuencias de `DoCommand` y reproducirlas.
 
 **Por qué**: el patrón Command ya está; solo falta persistir/reproducir la secuencia.
 
@@ -299,7 +299,7 @@ al cargar: PWToolManager lee el JSON y registra PWToolVariant
 grabación: cada comando ejecutado se serializa (tipo + parámetros) a una lista
 reproducción: crear los comandos desde la lista y ejecutarlos en orden
 ```
-- Reutiliza la serialización de Odyssey (los comandos ya son serializables).
+- Reutiliza la serialización de Serializacion (los comandos ya son serializables).
 
 **Esfuerzo**: bajo-medio · **Depende de**: nada.
 

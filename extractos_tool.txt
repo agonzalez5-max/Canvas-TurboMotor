@@ -1,0 +1,7 @@
+BrushTool_vfunc2	0x102888750
+BrushTool_vfunc3	0x10288d650
+BrushTool_vfunc4	0x10288fa08
+BrushTrackingTool_vfunc2	0x1028eed5c
+BrushTrackingTool_vfunc3	0x1028ef000
+BrushTrackingTool_vfunc4	0x1028ef1d8
+BrushTrackingCollect_vfunc0	0x1028c8e70

@@ -1,0 +1,74 @@
+// label: BrushPlot_ctor
+// addr: 0x1024b3ffc
+// vfunc_source: decompile
+__int64 __fastcall sub_1024B3FFC(__int64 a1, _QWORD *a2, _QWORD *a3, _QWORD *a4, _QWORD *a5, _QWORD *a6)
+{
+  *(_QWORD *)a1 = off_104A49590;
+  *(_QWORD *)(a1 + 24) = 0;
+  *(_QWORD *)(a1 + 16) = 0;
+  *(_QWORD *)(a1 + 48) = 0;
+  *(_QWORD *)(a1 + 40) = 0;
+  *(_QWORD *)(a1 + 64) = 0;
+  *(_QWORD *)(a1 + 72) = 0;
+  *(_QWORD *)(a1 + 96) = 0;
+  *(_QWORD *)(a1 + 88) = 0;
+  *(_QWORD *)(a1 + 168) = 0;
+  *(_QWORD *)(a1 + 176) = 0;
+  *(_QWORD *)(a1 + 160) = 0;
+  *(_QWORD *)(a1 + 304) = 0;
+  *(_QWORD *)(a1 + 312) = 0;
+  *(_QWORD *)(a1 + 352) = 0;
+  *(_QWORD *)(a1 + 360) = 0;
+  *(_QWORD *)(a1 + 376) = 0;
+  *(_QWORD *)(a1 + 384) = 0;
+  *(_OWORD *)(a1 + 112) = 0u;
+  *(_OWORD *)(a1 + 128) = 0u;
+  *(_OWORD *)(a1 + 208) = 0u;
+  *(_OWORD *)(a1 + 224) = 0u;
+  *(_OWORD *)(a1 + 192) = 0u;
+  *(_OWORD *)(a1 + 256) = 0u;
+  *(_OWORD *)(a1 + 272) = 0u;
+  sub_100023BE4(a1: a1 + 16);
+  *(_QWORD *)(a1 + 8) = *a2;
+  sub_100023BE4(a1: a1 + 40);
+  *(_QWORD *)(a1 + 32) = *a3;
+  sub_100023BE4(a1: a1 + 88);
+  *(_QWORD *)(a1 + 80) = *a4;
+  sub_100023BE4(a1: a1 + 64);
+  *(_QWORD *)(a1 + 56) = *a5;
+  sub_100023BE4(a1: a1 + 112);
+  *(_QWORD *)(a1 + 104) = *a6;
+  *(_DWORD *)(a1 + 144) = 1;
+  *(_QWORD *)(a1 + 152) = 0;
+  *(_QWORD *)(a1 + 184) = 0;
+  *(_QWORD *)(a1 + 368) = 0;
+  *(_QWORD *)(a1 + 240) = 0;
+  *(_QWORD *)(a1 + 248) = 0;
+  *(_QWORD *)(a1 + 288) = 0;
+  *(_QWORD *)(a1 + 296) = 0;
+  *(_OWORD *)(a1 + 320) = 0u;
+  *(_OWORD *)(a1 + 336) = 0u;
+  *(_OWORD *)(a1 + 424) = 0u;
+  *(_OWORD *)(a1 + 440) = 0u;
+  *(_OWORD *)(a1 + 392) = 0u;
+  *(_OWORD *)(a1 + 408) = 0u;
+  *(_QWORD *)(a1 + 456) = 0x3FF0000000000000LL;
+  *(_QWORD *)(a1 + 464) = 0;
+  *(_QWORD *)(a1 + 472) = 0;
+  *(_QWORD *)(a1 + 480) = 0x800000008000LL;
+  *(_OWORD *)(a1 + 520) = 0u;
+  *(_OWORD *)(a1 + 536) = 0u;
+  *(_OWORD *)(a1 + 488) = 0u;
+  *(_OWORD *)(a1 + 504) = 0u;
+  *(_QWORD *)(a1 + 552) = &_mh_execute_header;
+  *(_QWORD *)(a1 + 592) = 0;
+  *(_OWORD *)(a1 + 560) = 0u;
+  *(_OWORD *)(a1 + 576) = 0u;
+  *(_DWORD *)(a1 + 600) = 255;
+  *(_QWORD *)(a1 + 668) = 0;
+  *(_OWORD *)(a1 + 636) = 0u;
+  *(_OWORD *)(a1 + 652) = 0u;
+  *(_OWORD *)(a1 + 604) = 0u;
+  *(_OWORD *)(a1 + 620) = 0u;
+  return a1;
+}

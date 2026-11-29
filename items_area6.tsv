@@ -1,1 +1,1 @@
-0x102e33f9c	double __fastcall sub(PWToolOperation *this)	PWToolOperation__ctor
+0x102e33f9c	double __fastcall sub(ToolOperation *this)	ToolOperation__ctor

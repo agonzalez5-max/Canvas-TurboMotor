@@ -1,0 +1,4 @@
+Tone_ctor	0x10274dc34
+ToneRenderer_ctor	0x10275639c
+Material_ctor	0x1034cf1f4
+MaterialManager_ctor	0x103540d04

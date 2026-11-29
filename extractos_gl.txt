@@ -1,0 +1,10 @@
+3DCOpenGLRenderer_v2	0x102012930
+3DCOpenGLRenderer_v3	0x102012948
+3DCOpenGLRenderer_v4	0x10201296c
+3DCOpenGLRenderer_v5	0x102012990
+3DCOpenGLRenderer_v7	0x1020129f8
+3DCOpenGLRenderer_v8	0x102012a08
+3DCOpenGLRenderer_v20	0x102012c84
+3DCOpenGLRenderingManager_v2	0x102013fc8
+3DCOpenGLRenderingManager_v4	0x102014098
+CanvasOpenGLView_v8	0x10297de18

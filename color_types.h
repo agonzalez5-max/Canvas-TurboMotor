@@ -1,19 +1,19 @@
-struct PWColorManagement {
+struct ColorManagement {
   void *vptr;
   __int64 f08[590];
 };
-struct PWColorManagementModule {
+struct ColorManagementModule {
   void *vptr;
   int m_spaceA;
   int m_spaceB;
 };
-struct PWColorManagementInfoset {
+struct ColorManagementInfoset {
   void *vptr;
   __int64 f08;
   __int64 f10;
   __int64 f18;
 };
-struct PWColorSet {
+struct ColorSet {
   void *vptr;
   __int64 f08[40];
 };

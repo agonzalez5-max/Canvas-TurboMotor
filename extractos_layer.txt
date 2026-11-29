@@ -1,0 +1,5 @@
+Layer_ctor	0x102572030
+LayerComp_ctor	0x102f5e23c
+LayerRender_ctor	0x1025b145c
+CompositeGray_ctor	0x10365b17c
+LayerRender_render	0x1025b1780

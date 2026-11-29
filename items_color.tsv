@@ -1,4 +1,4 @@
-0x1020a34f0	__int64 __fastcall sub(PWColorManagement *this)	PWColorManagement__ctor
-0x1020a7ad0	__int64 __fastcall sub(PWColorManagementModule *this, int a2, int a3)	PWColorManagementModule__ctor
-0x1020a7920	__int64 __fastcall sub(PWColorManagementInfoset *this)	PWColorManagementInfoset__ctor
-0x1031cfd70	__int64 __fastcall sub(PWColorSet *this)	PWColorSet__ctor
+0x1020a34f0	__int64 __fastcall sub(ColorManagement *this)	ColorManagement__ctor
+0x1020a7ad0	__int64 __fastcall sub(ColorManagementModule *this, int a2, int a3)	ColorManagementModule__ctor
+0x1020a7920	__int64 __fastcall sub(ColorManagementInfoset *this)	ColorManagementInfoset__ctor
+0x1031cfd70	__int64 __fastcall sub(ColorSet *this)	ColorSet__ctor

@@ -1,4 +1,4 @@
-struct PWFilterGaussBlur {
+struct FilterGaussBlur {
   void *vptr;
   __int64 f08;
   __int64 f10;
@@ -7,7 +7,7 @@ struct PWFilterGaussBlur {
   __int64 f20;
   __int64 f28;
 };
-struct PWGaussianBlurFilterPass {
+struct GaussianBlurFilterPass {
   void *vptr;
   __int64 f08[294];
 };

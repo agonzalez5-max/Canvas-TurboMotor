@@ -1,4 +1,0 @@
-PWDataStream_ctor	0x10310efdc
-PWDocumentOpenDB_ctor	0x103494b4c
-PWExportStream_ctor	0x103110bf4
-PWImportStream_ctor	0x103115520

@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Generic: declare structs from a header + set_type/rename/recompile/decompile from a TSV.
+Usage: aplicar_tipos.py <header.h> <items.tsv>   (TSV: addr<TAB>signature<TAB>name)
+"""
+import json, os, sys, urllib.request
+
+URL = "http://127.0.0.1:13337/mcp"
+OUT = "/Users/ryanthecreator/Documents/deepseek-harness/default-workspace/clip-studio-re/extractos_typed"
+
+
+def post(sid, p):
+    d = json.dumps(p).encode()
+    h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    if sid: h["Mcp-Session-Id"] = sid
+    r = urllib.request.Request(URL, data=d, headers=h, method="POST")
+    with urllib.request.urlopen(r, timeout=180) as resp:
+        return resp.headers.get("Mcp-Session-Id"), resp.headers.get("Content-Type", ""), resp.read().decode()
+
+
+def parse(ct, b):
+    if "text/event-stream" in ct:
+        return [json.loads(l[5:].strip()) for l in b.splitlines() if l.startswith("data:") and l[5:].strip() and l[5:].strip() != "[DONE]"]
+    return [json.loads(b)]
+
+
+def call(sid, tool, args):
+    _, ct, b = post(sid, {"jsonrpc": "2.0", "id": 99, "method": "tools/call", "params": {"name": tool, "arguments": args}})
+    m = parse(ct, b)
+    r = m[0].get("result", {}) if m else {}
+    return r.get("structuredContent") or (r.get("content", [{}])[0].get("text") if r.get("content") else r)
+
+
+header = sys.argv[1]
+items = []
+with open(sys.argv[2]) as f:
+    for ln in f:
+        ln = ln.rstrip("\n")
+        if not ln.strip() or ln.lstrip().startswith("#"):
+            continue
+        parts = ln.split("\t")
+        items.append((parts[0].strip(), parts[1].strip(), parts[2].strip()))
+
+sid, _, _ = post(None, {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "dsh-re", "version": "1.0"}}})
+post(sid, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+decl = open(header).read()
+r = call(sid, "declare_type", {"decls": decl})
+print("declare:", "ERR" if "Failed" in str(r) else "ok")
+
+for a, sig, n in items:
+    r = call(sid, "set_type", {"edits": {"addr": a, "signature": sig}})
+    ok = "true" in str(r).lower() and "ok" in str(r).lower()
+    print("set_type", n, "ok" if ok else ("ERR " + str(r)[:100]))
+
+call(sid, "rename", {"batch": {"func": [{"addr": a, "name": n} for a, _, n in items]}})
+call(sid, "force_recompile", {"items": [{"addr": a} for a, _, _ in items]})
+
+os.makedirs(OUT, exist_ok=True)
+for a, sig, n in items:
+    r = call(sid, "decompile", {"addr": a, "include_addresses": False, "max_lines": 5000})
+    code = r.get("code", "") if isinstance(r, dict) else ""
+    open(os.path.join(OUT, n + ".c"), "w", encoding="utf-8").write("// %s @ %s\n%s\n" % (n, a, code))
+    print("saved", n, len(code))
+print("DONE")

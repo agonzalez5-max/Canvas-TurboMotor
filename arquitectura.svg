@@ -10,71 +10,71 @@
 
   <rect x="0" y="0" width="1020" height="1420" fill="#f5f7fa"/>
 
-  <text x="510" y="38" text-anchor="middle" font-size="24" font-weight="bold" fill="#1a2634">Motor de lienzo — CLIP STUDIO PAINT (nombre interno: Planeswalker)</text>
+  <text x="510" y="38" text-anchor="middle" font-size="24" font-weight="bold" fill="#1a2634">Motor de lienzo — aplicación de referencia (espacio de nombres Motor)</text>
   <text x="510" y="62" text-anchor="middle" font-size="14" fill="#546e7a">Flujo de inicio a fin · reconstrucción educativa desde IDA Pro</text>
 
   <!-- ============ STAGE 0: PERSISTENCIA ============ -->
   <rect x="70" y="100" width="880" height="112" rx="12" fill="#607d8b"/>
   <text x="90" y="128" font-size="17" font-weight="bold" fill="#fff">0 · PERSISTENCIA — cargar/guardar documento (.clip)</text>
-  <text x="90" y="152" font-size="13.5" fill="#eef3f6">Documento .clip  ⇄  Odyssey::serialize::ODC*  (formato chunk/cell + serialize_traits con etiquetas por campo)</text>
-  <text x="90" y="172" font-size="13.5" fill="#eef3f6">PWDataStream (buffer 64 KB) · PWExportStream / PWImportStream · PWDocumentOpenDB</text>
-  <text x="90" y="192" font-size="13.5" fill="#d6e3e9">→ construye el árbol PWElement (PWLayer / PWCanvas / PWCanvasItem*)</text>
+  <text x="90" y="152" font-size="13.5" fill="#eef3f6">Documento .clip  ⇄  Serializacion::serialize::C*  (formato chunk/cell + serialize_traits con etiquetas por campo)</text>
+  <text x="90" y="172" font-size="13.5" fill="#eef3f6">DataStream (buffer 64 KB) · ExportStream / ImportStream · DocumentOpenDB</text>
+  <text x="90" y="192" font-size="13.5" fill="#d6e3e9">→ construye el árbol Element (Layer / Canvas / CanvasItem*)</text>
 
   <!-- ============ STAGE 1: ENTRADA ============ -->
   <rect x="70" y="236" width="880" height="112" rx="12" fill="#42a5f5"/>
   <text x="90" y="264" font-size="17" font-weight="bold" fill="#fff">1 · ENTRADA — lápiz / ratón / táctil</text>
-  <text x="90" y="288" font-size="13.5" fill="#eaf5ff">Eventos PWEvent: posición (x,y), presión, inclinación (tilt), botón</text>
-  <text x="90" y="308" font-size="13.5" fill="#eaf5ff">PWApplePencilEventParameter · PWCanvasInputEventParameter</text>
+  <text x="90" y="288" font-size="13.5" fill="#eaf5ff">Eventos Event: posición (x,y), presión, inclinación (tilt), botón</text>
+  <text x="90" y="308" font-size="13.5" fill="#eaf5ff">ApplePencilEventParameter · CanvasInputEventParameter</text>
   <text x="90" y="328" font-size="13.5" fill="#d7ebff">(presión/tilt/velocidad son la "dinámica" que modula el pincel)</text>
 
   <!-- ============ STAGE 2: CAPTURA ============ -->
   <rect x="70" y="372" width="880" height="112" rx="12" fill="#29b6f6"/>
   <text x="90" y="400" font-size="17" font-weight="bold" fill="#fff">2 · CAPTURA DEL TRAZO — máquina de estados</text>
-  <text x="90" y="424" font-size="13.5" fill="#e8f7ff">PWBrushTrackingTool (hereda PWBrushTool → PWToolOperation) · m_dispatcher · m_state4xx</text>
-  <text x="90" y="444" font-size="13.5" fill="#e8f7ff">PWBrushTrackingCollect (acumula puntos) · PWBrushVelocityMeasure (velocidad del trazo)</text>
+  <text x="90" y="424" font-size="13.5" fill="#e8f7ff">BrushTrackingTool (hereda BrushTool → ToolOperation) · m_dispatcher · m_state4xx</text>
+  <text x="90" y="444" font-size="13.5" fill="#e8f7ff">BrushTrackingCollect (acumula puntos) · BrushVelocityMeasure (velocidad del trazo)</text>
   <text x="90" y="464" font-size="13.5" fill="#d3f0ff">(registra callback boost::function; singleton "herramienta activa" global)</text>
 
   <!-- ============ STAGE 3: TRAZO ============ -->
   <rect x="70" y="508" width="880" height="112" rx="12" fill="#26a69a"/>
   <text x="90" y="536" font-size="17" font-weight="bold" fill="#fff">3 · TRAZO — modelo del trazo</text>
-  <text x="90" y="560" font-size="13.5" fill="#e7f7f5">PWBrushToolStroke (352 B) — contiene m_draw: PWBrushDraw (el renderizador, 624 B)</text>
-  <text x="90" y="580" font-size="13.5" fill="#e7f7f5">PWBrushPlot (coloca estampas a lo largo de la ruta, espaciado por velocidad)</text>
-  <text x="90" y="600" font-size="13.5" fill="#d3efec">PWVectorDraw (base abstracta del dibujo, compartida con PWLiquify / PWRubberBandDraw)</text>
+  <text x="90" y="560" font-size="13.5" fill="#e7f7f5">BrushToolStroke (352 B) — contiene m_draw: BrushDraw (el renderizador, 624 B)</text>
+  <text x="90" y="580" font-size="13.5" fill="#e7f7f5">BrushPlot (coloca estampas a lo largo de la ruta, espaciado por velocidad)</text>
+  <text x="90" y="600" font-size="13.5" fill="#d3efec">VectorDraw (base abstracta del dibujo, compartida con Liquify / RubberBandDraw)</text>
 
   <!-- ============ STAGE 4: PINCEL ============ -->
   <rect x="70" y="644" width="880" height="132" rx="12" fill="#66bb6a"/>
   <text x="90" y="672" font-size="17" font-weight="bold" fill="#fff">4 · PINCEL (ESTAMPAS "dab")</text>
-  <text x="90" y="696" font-size="13.5" fill="#eef9ee">PWBrushDraw (estampa) · PWBrushStyle = punta (1856 B: forma/tamaño/dureza/opacidad/densidad/textura)</text>
-  <text x="90" y="716" font-size="13.5" fill="#eef9ee">PWBrushParameterEffector ×15 = dinámica (curva presión/tilt/velocidad → valor por parámetro)</text>
-  <text x="90" y="736" font-size="13.5" fill="#eef9ee">Efectos: PWBrushHardnessEffect (dureza) · PWBrushBlur+máscaras (desenfoque) · PWBrushWaterEdge (acuarela)</text>
-  <text x="90" y="756" font-size="13.5" fill="#ddf1dd">PWBrushFixedSpray (rociado) · PWBrushPatternImage/Style (patrón) · PWBrushColorAverage</text>
+  <text x="90" y="696" font-size="13.5" fill="#eef9ee">BrushDraw (estampa) · BrushStyle = punta (1856 B: forma/tamaño/dureza/opacidad/densidad/textura)</text>
+  <text x="90" y="716" font-size="13.5" fill="#eef9ee">BrushParameterEffector ×15 = dinámica (curva presión/tilt/velocidad → valor por parámetro)</text>
+  <text x="90" y="736" font-size="13.5" fill="#eef9ee">Efectos: BrushHardnessEffect (dureza) · BrushBlur+máscaras (desenfoque) · BrushWaterEdge (acuarela)</text>
+  <text x="90" y="756" font-size="13.5" fill="#ddf1dd">BrushFixedSpray (rociado) · BrushPatternImage/Style (patrón) · BrushColorAverage</text>
 
   <!-- ============ STAGE 5: COMPOSICION ============ -->
   <rect x="70" y="800" width="880" height="112" rx="12" fill="#ffa726"/>
   <text x="90" y="828" font-size="17" font-weight="bold" fill="#fff">5 · COMPOSICIÓN — mezcla de la estampa y de las capas</text>
-  <text x="90" y="852" font-size="13.5" fill="#fff6ea">PWBrushComposite (mezcla de la estampa) · PWBrushOffscreenSet (buffers offscreen: color/máscara/textura)</text>
-  <text x="90" y="872" font-size="13.5" fill="#fff6ea">PWLayerRender (composición por capas) · PWLayerComp (parámetros de mezcla)</text>
-  <text x="90" y="892" font-size="13.5" fill="#ffeede">Modos de mezcla PWComposite* (matrices de color, p. ej. PWCompositeGray = escala de grises)</text>
+  <text x="90" y="852" font-size="13.5" fill="#fff6ea">BrushComposite (mezcla de la estampa) · BrushOffscreenSet (buffers offscreen: color/máscara/textura)</text>
+  <text x="90" y="872" font-size="13.5" fill="#fff6ea">LayerRender (composición por capas) · LayerComp (parámetros de mezcla)</text>
+  <text x="90" y="892" font-size="13.5" fill="#ffeede">Modos de mezcla Composite* (matrices de color, p. ej. CompositeGray = escala de grises)</text>
 
   <!-- ============ STAGE 6: CANVAS ============ -->
   <rect x="70" y="936" width="880" height="112" rx="12" fill="#ab47bc"/>
   <text x="90" y="964" font-size="17" font-weight="bold" fill="#fff">6 · CANVAS — modelo + vista (MVC)</text>
-  <text x="90" y="988" font-size="13.5" fill="#fbf1fd">PWCanvasModel (→ PWUndoModel → PWModel, undo 200 pasos) · PWCanvasController</text>
-  <text x="90" y="1008" font-size="13.5" fill="#fbf1fd">PWCanvas (elemento, resolución 72 DPI) · PWCanvasOpenGLView (→ PWCanvasView → PWView)</text>
-  <text x="90" y="1028" font-size="13.5" fill="#f5e2f9">Árbol PWCanvasNode / PWCanvasItem* (imagen, película, audio, 3D, clip, pose…)</text>
+  <text x="90" y="988" font-size="13.5" fill="#fbf1fd">CanvasModel (→ UndoModel → Model, undo 200 pasos) · CanvasController</text>
+  <text x="90" y="1008" font-size="13.5" fill="#fbf1fd">Canvas (elemento, resolución 72 DPI) · CanvasOpenGLView (→ CanvasView → View)</text>
+  <text x="90" y="1028" font-size="13.5" fill="#f5e2f9">Árbol CanvasNode / CanvasItem* (imagen, película, audio, 3D, clip, pose…)</text>
 
   <!-- ============ STAGE 7: RENDER ============ -->
   <rect x="70" y="1072" width="880" height="112" rx="12" fill="#7e57c2"/>
   <text x="90" y="1100" font-size="17" font-weight="bold" fill="#fff">7 · RENDER GPU — batching + paralelismo</text>
-  <text x="90" y="1124" font-size="13.5" fill="#f3effa">PW3DCOpenGLRenderingManager → PW3DCOpenGLRenderer (m_glCtx 840 B; glFlush cada 2001 draws; DrawMesh)</text>
-  <text x="90" y="1144" font-size="13.5" fill="#f3effa">PWBrushDrawUnit (752 B) rasterizado en hilos paralelos (boost::thread)</text>
-  <text x="90" y="1164" font-size="13.5" fill="#ece3f8">PW3DCOpenGLBufferManager · mallas GPU: PW3DDMeshDataT &lt;shared_ptr&lt;PW3DIVertexBuffer&gt;&gt;</text>
+  <text x="90" y="1124" font-size="13.5" fill="#f3effa">3DCOpenGLRenderingManager → 3DCOpenGLRenderer (m_glCtx 840 B; glFlush cada 2001 draws; DrawMesh)</text>
+  <text x="90" y="1144" font-size="13.5" fill="#f3effa">BrushDrawUnit (752 B) rasterizado en hilos paralelos (boost::thread)</text>
+  <text x="90" y="1164" font-size="13.5" fill="#ece3f8">3DCOpenGLBufferManager · mallas GPU: 3DDMeshDataT &lt;shared_ptr&lt;3DIVertexBuffer&gt;&gt;</text>
 
   <!-- ============ STAGE 8: SALIDA ============ -->
   <rect x="70" y="1208" width="880" height="96" rx="12" fill="#ec407a"/>
   <text x="90" y="1236" font-size="17" font-weight="bold" fill="#fff">8 · SALIDA — pantalla</text>
   <text x="90" y="1260" font-size="13.5" fill="#fdeaf1">OpenGL / Metal · alta DPI · previsualización del cursor/pincel en tiempo real</text>
-  <text x="90" y="1280" font-size="13.5" fill="#fdeaf1">(herramientas: PWToolOperation · PWToolFactory · PWToolManager)</text>
+  <text x="90" y="1280" font-size="13.5" fill="#fdeaf1">(herramientas: ToolOperation · ToolFactory · ToolManager)</text>
 
   <!-- ============ ARROWS (down) ============ -->
   <g stroke="#546e7a" stroke-width="2.5" fill="none">
@@ -92,5 +92,5 @@
   <path d="M 70 156 C 30 156 30 992 70 992" fill="none" stroke="#78909c" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arrDash)"/>
   <text x="16" y="580" font-size="12" fill="#78909c" transform="rotate(-90 16 580)">capas cargadas alimentan el lienzo</text>
 
-  <text x="510" y="1348" text-anchor="middle" font-size="12.5" fill="#90a4ae">Patrón general: MVC + Command (PWDoCommand/undo) + Element-tree (PWElement) + Factory (PWToolFactory) + GPU batching + hilos.</text>
+  <text x="510" y="1348" text-anchor="middle" font-size="12.5" fill="#90a4ae">Patrón general: MVC + Command (DoCommand/undo) + Element-tree (Element) + Factory (ToolFactory) + GPU batching + hilos.</text>
 </svg>

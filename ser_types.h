@@ -1,19 +1,19 @@
-struct PWDataStream {
+struct DataStream {
   void *vptr;
   __int64 f08[8];
 };
 
-struct PWDocumentOpenDB {
+struct DocumentOpenDB {
   void *vptr;
   __int64 f08;
 };
 
-struct PWExportStream {
+struct ExportStream {
   void *vptr;
   __int64 f08[3];
 };
 
-struct PWImportStream {
+struct ImportStream {
   void *vptr;
   __int64 f08[3];
 };

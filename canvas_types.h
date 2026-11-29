@@ -1,8 +1,8 @@
-struct PW3DCOpenGLBufferManager {
+struct 3DCOpenGLBufferManager {
   void *vptr;
 };
 
-struct PW3DCOpenGLRenderer {
+struct 3DCOpenGLRenderer {
   void *vptr;
   void *m_glCtx;
   void *m_glCtxCtrl;
@@ -12,7 +12,7 @@ struct PW3DCOpenGLRenderer {
   int m_f2C;
 };
 
-struct PW3DCOpenGLRenderingManager {
+struct 3DCOpenGLRenderingManager {
   void *vptr;
   void *m_bufferManager;
   void *m_bufferManagerCtrl;
@@ -20,37 +20,37 @@ struct PW3DCOpenGLRenderingManager {
   void *m_rendererCtrl;
 };
 
-struct PWCanvasModel {
+struct CanvasModel {
   void *vptr;
   __int64 f08[147];
 };
 
-struct PWCanvasView {
+struct CanvasView {
   void *vptr;
   __int64 f08[107];
 };
 
-struct PWCanvasOpenGLView {
+struct CanvasOpenGLView {
   void *vptr;
   __int64 f08[118];
 };
 
-struct PWCanvasController {
+struct CanvasController {
   void *vptr;
   __int64 f08[79];
 };
 
-struct PWCanvas {
+struct Canvas {
   void *vptr;
   __int64 f08[49];
 };
 
-struct PWCanvasNode {
+struct CanvasNode {
   void *vptr;
   __int64 f08[36];
 };
 
-struct PWCanvasItemBase {
+struct CanvasItemBase {
   void *vptr;
   __int64 f08[71];
 };

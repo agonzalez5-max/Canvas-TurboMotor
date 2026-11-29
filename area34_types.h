@@ -1,4 +1,4 @@
-struct PWBrushParameterEffector {
+struct BrushParameterEffector {
   void *vptr;
   int m_type;
   int m_pad;
@@ -8,12 +8,12 @@ struct PWBrushParameterEffector {
   __int64 f28[5];
 };
 
-struct PWBrushEffectorGraphData {
+struct BrushEffectorGraphData {
   void *vptr;
   __int64 f08[46];
 };
 
-struct PWBrushHardnessEffect {
+struct BrushHardnessEffect {
   void *vptr;
   __int64 f08;
   int m_bitmask;
@@ -24,17 +24,17 @@ struct PWBrushHardnessEffect {
   __int64 f28[7];
 };
 
-struct PWBrushWaterEdge {
+struct BrushWaterEdge {
   void *vptr;
   __int64 f08[46];
 };
 
-struct PWBrushBlur {
+struct BrushBlur {
   void *vptr;
   __int64 f08[25];
 };
 
-struct PWBrushFixedSpray {
+struct BrushFixedSpray {
   void *vptr;
   __int64 f08[16];
 };

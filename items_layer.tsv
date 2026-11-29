@@ -1,5 +1,5 @@
-0x102572030	__int64 __fastcall sub(PWLayer *this, void *a2, void *a3, int a4)	PWLayer__ctor
-0x102f5e23c	__int64 __fastcall sub(PWLayerComp *this, void *a2, void *a3, int a4)	PWLayerComp__ctor
-0x1025b145c	__int64 __fastcall sub(PWLayerRender *this)	PWLayerRender__ctor
-0x10365b17c	double __fastcall sub(PWCompositeGray *this)	PWCompositeGray__ctor
-0x1025b1780	void __fastcall sub(PWLayerRender *this, void *a2, void *a3, void *a4, void *a5, void *a6, void *a7, void *a8, double a9, int a10, int a11, int a12, unsigned int a13, void *a14)	PWLayerRender__Render
+0x102572030	__int64 __fastcall sub(Layer *this, void *a2, void *a3, int a4)	Layer__ctor
+0x102f5e23c	__int64 __fastcall sub(LayerComp *this, void *a2, void *a3, int a4)	LayerComp__ctor
+0x1025b145c	__int64 __fastcall sub(LayerRender *this)	LayerRender__ctor
+0x10365b17c	double __fastcall sub(CompositeGray *this)	CompositeGray__ctor
+0x1025b1780	void __fastcall sub(LayerRender *this, void *a2, void *a3, void *a4, void *a5, void *a6, void *a7, void *a8, double a9, int a10, int a11, int a12, unsigned int a13, void *a14)	LayerRender__Render
